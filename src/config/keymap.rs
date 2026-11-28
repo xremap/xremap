@@ -6,7 +6,7 @@ use crate::config::key_combo::{EmitMode, KeyCombo, ParseCombo};
 use crate::config::keymap_action::{KeymapAction, ParseKeymapAction};
 use evdev::KeyCode as Key;
 use indexmap::IndexMap;
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use std::collections::HashMap;
 
 // Config interface
@@ -16,8 +16,7 @@ pub struct Keymap {
     #[allow(dead_code)]
     #[serde(default = "String::new")]
     pub name: String,
-    #[serde(deserialize_with = "deserialize_remap")]
-    pub remap: IndexMap<ParseCombo, Vec<ParseKeymapAction>>,
+    pub remap: IndexMap<ParseCombo, VectorOrSingleOrNull<ParseKeymapAction>>,
     pub application: Option<ApplicationMatch>,
     pub window: Option<ApplicationMatch>,
     pub device: Option<DeviceMatcher>,
@@ -39,7 +38,7 @@ impl Keymap {
         for keymap in keymaps {
             for (key_combo, actions) in keymap.remap {
                 let entry = KeymapEntry {
-                    actions: ParseKeymapAction::finish(actions, EmitMode::Combo),
+                    actions: ParseKeymapAction::finish(actions.into_vec(), EmitMode::Combo),
                     modifiers: key_combo.modifiers,
                     application: keymap.application.clone(),
                     title: keymap.window.clone(),
@@ -59,18 +58,6 @@ impl Keymap {
         }
         table
     }
-}
-
-fn deserialize_remap<'de, D>(deserializer: D) -> Result<IndexMap<ParseCombo, Vec<ParseKeymapAction>>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    // IndexMap preserves the order from the config file, which is why it's used instead of HashMap.
-    let remap = IndexMap::<ParseCombo, VectorOrSingleOrNull<ParseKeymapAction>>::deserialize(deserializer)?;
-    Ok(remap
-        .into_iter()
-        .map(|(key_combo, actions)| (key_combo, actions.into_vec()))
-        .collect())
 }
 
 // Internals for efficient keymap lookup
