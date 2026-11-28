@@ -156,12 +156,10 @@ impl EventHandler {
                     }
                     Event::ByPass(key_event) => {
                         let key = key_event.key;
-                        let value = key_event.value();
                         if MODIFIER_KEYS.contains(&key) || config.virtual_modifiers.contains(&key) {
                             self.update_modifier(key, key_event.value);
                         }
-                        self.emit
-                            .push(Action::KeyEvent(KeyEvent::new(key, KeyValue::new(value).unwrap())));
+                        self.emit.push(Action::KeyEvent(key_event));
                     }
                     Event::ByPassLocal(..) | Event::ExpmapActions { .. } => unreachable!(),
                 }

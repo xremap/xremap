@@ -91,7 +91,7 @@ impl KeyEvent {
     // Constructor with legacy interface
     pub fn new_with(code: u16, value: i32) -> KeyEvent {
         let key = Key::new(code);
-        let value = KeyValue::new(value).unwrap();
+        let value = KeyValue::new(value);
         KeyEvent::new(key, value)
     }
 
@@ -151,14 +151,14 @@ pub enum KeyValue {
 }
 
 impl KeyValue {
-    pub fn new(value: i32) -> Option<KeyValue> {
-        let event_value = match value {
+    fn new(value: i32) -> KeyValue {
+        match value {
             0 => KeyValue::Release,
             1 => KeyValue::Press,
             2 => KeyValue::Repeat,
-            _ => return None,
-        };
-        Some(event_value)
+            // Fallback if invalid event was received
+            _ => KeyValue::Release,
+        }
     }
 
     fn value(&self) -> i32 {
