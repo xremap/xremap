@@ -1,7 +1,7 @@
 use crate::client::WMClient;
 use crate::config::expmap::Expmap;
 use crate::config::expmap_operator::ExpmapOperator;
-use crate::config::ConfigBool;
+use crate::config::Config;
 use crate::emit_handler::EmitHandler;
 use crate::event::Event;
 use crate::event_handler::PRESS;
@@ -43,11 +43,15 @@ pub struct OperatorHandler {
 /// handles the last part 'AB'. If operators were only static, then it would be more complicated
 /// because they would have to keep track of the whether 'b' should be squashed or let through.
 impl OperatorHandler {
-    pub fn new(experimental_map: &Vec<Expmap>, bypass: ConfigBool) -> OperatorHandler {
+    pub fn new(config: &Config) -> Option<OperatorHandler> {
+        if config.experimental_map.is_empty() {
+            return None;
+        };
+
         let mut lookup_map: HashMap<Key, Vec<OperatorEntry>> = HashMap::new();
 
-        for expmap in experimental_map {
-            let bypass = bypass.overwrite(expmap.bypass);
+        for expmap in &config.experimental_map {
+            let bypass = config.bypass.overwrite(expmap.bypass);
 
             for chord in &expmap.chords {
                 let operators = SimOperator::get_ops(chord.clone().finish(bypass));
@@ -61,12 +65,12 @@ impl OperatorHandler {
             }
         }
 
-        OperatorHandler {
+        Some(OperatorHandler {
             active: vec![],
             candidates: None,
             lookup_map,
             emit_handler: EmitHandler::new(),
-        }
+        })
     }
 
     #[cfg(test)]

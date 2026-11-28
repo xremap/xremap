@@ -62,19 +62,14 @@ impl AsFd for EventHandler {
 }
 
 impl EventHandler {
-    pub fn new(
-        override_timer: TimerFd,
-        mode: &str,
-        keypress_delay: Duration,
-        operator_handler: Option<OperatorHandler>,
-    ) -> EventHandler {
+    pub fn new(override_timer: TimerFd, config: &Config) -> EventHandler {
         EventHandler {
             modifiers: vec![],
             pressed_keys: HashMap::new(),
             multi_purpose_keys: HashMap::new(),
-            matching_state: MatchingState::new(override_timer, mode, keypress_delay),
+            matching_state: MatchingState::new(override_timer, config),
             emit: vec![],
-            operator_handler,
+            operator_handler: OperatorHandler::new(config),
         }
     }
 
@@ -1061,10 +1056,10 @@ struct MatchingState {
 }
 
 impl MatchingState {
-    pub fn new(override_timer: TimerFd, mode: &str, keypress_delay: Duration) -> Self {
+    pub fn new(override_timer: TimerFd, config: &Config) -> Self {
         Self {
-            keypress_delay,
-            mode: mode.to_string(),
+            keypress_delay: Duration::from_millis(config.keypress_delay_ms),
+            mode: config.default_mode.to_string(),
             mark_set: false,
             escape_next_key: false,
             override_remaps: vec![],
