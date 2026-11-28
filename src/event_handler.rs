@@ -127,7 +127,7 @@ impl EventHandler {
             for event in modmap_events {
                 match event {
                     Event::KeyEvent(device, key_event) => {
-                        self.on_key_event(key_event.key, key_event.value(), &device, config, wmclient)?;
+                        self.on_key_event(key_event.key, key_event.value, &device, config, wmclient)?;
                     }
                     Event::RelativeEvent(device, relative_event) => {
                         // Send as disguised-event
@@ -158,7 +158,7 @@ impl EventHandler {
                         let key = key_event.key;
                         let value = key_event.value();
                         if MODIFIER_KEYS.contains(&key) || config.virtual_modifiers.contains(&key) {
-                            self.update_modifier(key, value);
+                            self.update_modifier(key, key_event.value);
                         }
                         self.emit
                             .push(Action::KeyEvent(KeyEvent::new(key, KeyValue::new(value).unwrap())));
@@ -180,7 +180,7 @@ impl EventHandler {
     fn on_key_event(
         &mut self,
         key: Key,
-        value: i32,
+        value: KeyValue,
         device: &Rc<InputDeviceInfo>,
         config: &Config,
         wmclient: &mut WMClient,
@@ -188,7 +188,7 @@ impl EventHandler {
         let mod_trigger = config.virtual_modifiers.contains(&key) || MODIFIER_KEYS.contains(&key);
         // Apply keymap
         let mut matched = false;
-        if is_pressed(value) {
+        if value == KeyValue::Press || value == KeyValue::Repeat {
             if let Some(actions) = self.find_keymap(config, &key, device, wmclient, mod_trigger)? {
                 self.dispatch_actions(&actions, &key, mod_trigger)?;
                 matched = true;
@@ -201,12 +201,10 @@ impl EventHandler {
         } else if MODIFIER_KEYS.contains(&key) {
             // Modifiers are always sent and updated. No matter if they match or not.
             self.update_modifier(key, value);
-            self.emit
-                .push(Action::KeyEvent(KeyEvent::new(key, KeyValue::new(value).unwrap())));
+            self.emit.push(Action::KeyEvent(KeyEvent::new(key, value)));
         } else if !matched {
             // Normal keys are only sent if not matching.
-            self.emit
-                .push(Action::KeyEvent(KeyEvent::new(key, KeyValue::new(value).unwrap())));
+            self.emit.push(Action::KeyEvent(KeyEvent::new(key, value)));
         }
 
         Ok(())
@@ -813,14 +811,18 @@ impl EventHandler {
         (extra_modifiers, missing_modifiers)
     }
 
-    fn update_modifier(&mut self, key: Key, value: i32) {
-        if value == PRESS {
-            if !self.modifiers.contains(&key) {
-                self.modifiers.push(key);
+    fn update_modifier(&mut self, key: Key, value: KeyValue) {
+        match value {
+            KeyValue::Press => {
+                if !self.modifiers.contains(&key) {
+                    self.modifiers.push(key);
+                }
             }
-        } else if value == RELEASE {
-            self.modifiers.retain(|&x| x != key);
-        }
+            KeyValue::Release => {
+                self.modifiers.retain(|&x| x != key);
+            }
+            KeyValue::Repeat => {}
+        };
     }
 }
 
@@ -853,12 +855,6 @@ pub const MODIFIER_KEYS: [Key; 8] = [
     Key::KEY_LEFTMETA,
     Key::KEY_RIGHTMETA,
 ];
-
-// ---
-
-fn is_pressed(value: i32) -> bool {
-    value == PRESS || value == REPEAT
-}
 
 // InputEvent#value
 pub const RELEASE: i32 = 0;
