@@ -25,14 +25,10 @@ use std::vec;
 #[derive(Debug)]
 pub struct SimOperator {
     definition: SimkeyDefinition,
-    timeout_manager: Rc<TimeoutManager>,
 }
 
 impl SimOperator {
-    pub fn get_ops(
-        definition: SimkeyDefinition,
-        timeout_manager: Rc<TimeoutManager>,
-    ) -> Vec<(Key, Box<dyn StaticOperator>)> {
+    pub fn get_ops(definition: SimkeyDefinition) -> Vec<(Key, Box<dyn StaticOperator>)> {
         if definition.keys.len() < 2 {
             panic!("There must be at least two keys for a chord.");
         }
@@ -44,7 +40,6 @@ impl SimOperator {
             .map(|&key| {
                 let operator: Box<dyn StaticOperator> = Box::new(SimOperator {
                     definition: definition.clone(),
-                    timeout_manager: timeout_manager.clone(),
                 });
 
                 (key, operator)
@@ -54,8 +49,8 @@ impl SimOperator {
 }
 
 impl StaticOperator for SimOperator {
-    fn get_active_operator(&self, event: &Event) -> Box<dyn ActiveOperator> {
-        if let Err(err) = self.timeout_manager.set_timeout(self.definition.timeout) {
+    fn get_active(&self, event: &Event, timeout_manager: &Rc<TimeoutManager>) -> Box<dyn ActiveOperator> {
+        if let Err(err) = timeout_manager.set_timeout(self.definition.timeout) {
             error!("Failed to set_timeout: {err}");
         }
 

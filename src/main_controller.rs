@@ -1,25 +1,30 @@
 use crate::client::{build_client, WMClient};
 use crate::command_runner::CommandRunner;
 use crate::main_impl::Desktop;
+use crate::timeout_manager::TimeoutManager;
 use log::debug;
+use std::rc::Rc;
 
 pub struct MainController {
-    wmclient: WMClient,
+    pub wmclient: WMClient,
     command_runner: CommandRunner,
     allow_launch: bool,
+    pub timeout_manager: Rc<TimeoutManager>,
 }
 
 impl MainController {
-    pub fn new(log_window_changes: bool, allow_launch: bool, desktop: Desktop) -> Self {
+    pub fn new(
+        log_window_changes: bool,
+        allow_launch: bool,
+        desktop: Desktop,
+        timeout_manager: Rc<TimeoutManager>,
+    ) -> Self {
         Self {
             wmclient: build_client(log_window_changes, desktop),
             command_runner: CommandRunner::new(allow_launch),
             allow_launch,
+            timeout_manager,
         }
-    }
-
-    pub fn wmclient<'a>(&'a mut self) -> &'a mut WMClient {
-        &mut self.wmclient
     }
 
     pub fn run_command(&mut self, command: Vec<String>) {

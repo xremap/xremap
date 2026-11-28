@@ -2,7 +2,7 @@ use crate::util::{evdev_enums_to_string, print_table};
 use anyhow::bail;
 use derive_where::derive_where;
 use evdev::uinput::VirtualDevice;
-use evdev::{AttributeSet, BusType, Device, FetchEventsSynced, InputId, KeyCode as Key, RelativeAxisCode};
+use evdev::{AttributeSet, BusType, Device, FetchEventsSynced, InputId, KeyCode, RelativeAxisCode};
 use log::debug;
 use nix::libc::{EBUSY, ENODEV};
 use std::collections::HashMap;
@@ -34,9 +34,9 @@ pub fn output_device(
     product: u16,
     own_device: &str,
 ) -> anyhow::Result<VirtualDevice> {
-    let mut keys: AttributeSet<Key> = AttributeSet::new();
-    for code in Key::KEY_RESERVED.code()..Key::BTN_TRIGGER_HAPPY40.code() {
-        let key = Key::new(code);
+    let mut keys: AttributeSet<KeyCode> = AttributeSet::new();
+    for code in KeyCode::KEY_RESERVED.code()..KeyCode::BTN_TRIGGER_HAPPY40.code() {
+        let key = KeyCode::new(code);
         let name = format!("{key:?}");
         if name.starts_with("KEY_") || name.starts_with("BTN_") {
             keys.insert(key);
@@ -253,7 +253,7 @@ impl InputDevice {
         for _ in 0..count {
             match self.device.get_key_state() {
                 Ok(keys) => {
-                    if keys.iter().filter(|&key| key != Key::KEY_UNKNOWN).count() == 0 {
+                    if keys.iter().filter(|&key| key != KeyCode::KEY_UNKNOWN).count() == 0 {
                         return true;
                     } else {
                         std::thread::sleep(Duration::from_millis(100));
@@ -365,7 +365,9 @@ impl InputDevice {
     fn is_keyboard(&self) -> bool {
         // Credit: https://github.com/mooz/xkeysnail/blob/bf3c93b4fe6efd42893db4e6588e5ef1c4909cfb/xkeysnail/input.py#L17-L32
         match self.device.supported_keys() {
-            Some(keys) => keys.contains(Key::KEY_SPACE) && keys.contains(Key::KEY_A) && keys.contains(Key::KEY_Z),
+            Some(keys) => {
+                keys.contains(KeyCode::KEY_SPACE) && keys.contains(KeyCode::KEY_A) && keys.contains(KeyCode::KEY_Z)
+            }
             None => false,
         }
     }
@@ -378,7 +380,7 @@ impl InputDevice {
         }
         self.device
             .supported_keys()
-            .is_some_and(|keys| keys.contains(Key::BTN_LEFT))
+            .is_some_and(|keys| keys.contains(KeyCode::BTN_LEFT))
     }
 
     pub fn print(&self) {

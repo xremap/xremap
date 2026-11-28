@@ -5,6 +5,7 @@ pub mod expmap;
 pub mod expmap_actions;
 pub mod expmap_operator;
 pub mod expmap_simkey;
+pub mod interruptable;
 pub mod key;
 pub mod key_aliases;
 pub mod key_combo;

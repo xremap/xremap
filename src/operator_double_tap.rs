@@ -11,28 +11,22 @@ use std::time::Instant;
 #[derive(Debug)]
 pub struct DoubleTapOperator {
     definition: DoubleTapDefinition,
-    timeout_manager: Rc<TimeoutManager>,
 }
 
 impl DoubleTapOperator {
-    pub fn get_ops(
-        key: Key,
-        definition: DoubleTapDefinition,
-        timeout_manager: Rc<TimeoutManager>,
-    ) -> Vec<(Key, Box<dyn StaticOperator>)> {
+    pub fn get_ops(key: Key, definition: DoubleTapDefinition) -> Vec<(Key, Box<dyn StaticOperator>)> {
         vec![(
             key.clone(),
             Box::new(DoubleTapOperator {
                 definition: definition.clone(),
-                timeout_manager: timeout_manager.clone(),
             }),
         )]
     }
 }
 
 impl StaticOperator for DoubleTapOperator {
-    fn get_active_operator(&self, event: &Event) -> Box<dyn ActiveOperator> {
-        if let Err(err) = self.timeout_manager.set_timeout(self.definition.timeout) {
+    fn get_active(&self, event: &Event, timeout_manager: &Rc<TimeoutManager>) -> Box<dyn ActiveOperator> {
+        if let Err(err) = timeout_manager.set_timeout(self.definition.timeout) {
             error!("Failed to set_timeout: {err}");
         }
 

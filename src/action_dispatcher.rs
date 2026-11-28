@@ -29,7 +29,13 @@ impl ActionDispatcher {
             Action::MouseMovementEventCollection(mouse_movement_events) => {
                 self.send_mousemovement_event_batch(mouse_movement_events)?;
             }
-            Action::InputEvent(event) => self.send_event(event)?,
+            Action::InputEvent(event) => {
+                // These are always put into either Event::KeyEvent and Event::RelativeEvnt.
+                debug_assert!(event.event_type() != EventType::KEY);
+                debug_assert!(event.event_type() != EventType::RELATIVE);
+
+                self.send_event(event)?
+            }
             Action::Command(command) => mainctrl.run_command(command),
             Action::Delay(duration) => thread::sleep(duration),
             Action::Exit => {
@@ -52,11 +58,7 @@ impl ActionDispatcher {
         Ok(None)
     }
 
-    fn handle_non_fatal_action(
-        &mut self,
-        action: Action,
-        mainctrl: &mut MainController,
-    ) -> anyhow::Result<Option<MainAction>> {
+    fn handle_non_fatal_action(&mut self, action: Action, mainctrl: &mut MainController) -> anyhow::Result<()> {
         match action {
             Action::KeyEvent(_)
             | Action::RelativeEvent(_)
@@ -70,7 +72,7 @@ impl ActionDispatcher {
                 unreachable!();
             }
             Action::CloseByAppClass(app_class) => {
-                mainctrl.wmclient().close_windows_by_app_class(&app_class)?;
+                mainctrl.wmclient.close_windows_by_app_class(&app_class)?;
             }
             Action::PopWindowInfo => {
                 let msg = self.get_window_info(mainctrl)?;
@@ -80,24 +82,29 @@ impl ActionDispatcher {
                 println!("{}", self.get_window_info(mainctrl)?);
             }
             Action::PrintWindowList => {
-                let windows = mainctrl.wmclient().window_list()?;
+                let windows = mainctrl.wmclient.window_list()?;
                 print_windows(windows)?;
             }
         }
 
-        Ok(None)
+        Ok(())
     }
 
     fn get_window_info(&mut self, mainctrl: &mut MainController) -> std::io::Result<String> {
-        let wmclient = mainctrl.wmclient();
-        let title = wmclient.current_window().unwrap_or_default();
-        let app_class = wmclient.current_application().unwrap_or_default();
+        let title = mainctrl.wmclient.current_window().unwrap_or_default();
+        let app_class = mainctrl.wmclient.current_application().unwrap_or_default();
 
         Ok(format!("title: {title}\napp: {app_class}"))
     }
 
-    fn on_key_event(&mut self, event: KeyEvent) -> std::io::Result<()> {
-        let event = InputEvent::new_now(EventType::KEY.0, event.code(), event.value());
+    fn on_key_event(&mut self, key_event: KeyEvent) -> std::io::Result<()> {
+        if let Some(throttle_emit) = &mut self.throttle_emit {
+            throttle_emit.sleep_if_needed(key_event.key, key_event.value);
+        };
+
+        debug!("{}: {:?}", key_event.value(), Key::new(key_event.code()));
+
+        let event = InputEvent::new_now(EventType::KEY.0, key_event.code(), key_event.value());
         self.send_event(event)
     }
 
@@ -127,15 +134,6 @@ impl ActionDispatcher {
         if event.event_type() == EventType::LED {
             log::debug!("Ignoring LED events on freebsd");
             return Ok(());
-        }
-
-        if event.event_type() == EventType::KEY {
-            // Throttle
-            if let Some(throttle_emit) = &mut self.throttle_emit {
-                throttle_emit.sleep_if_needed(Key(event.code()), event.value());
-            };
-
-            debug!("{}: {:?}", event.value(), Key::new(event.code()))
         }
 
         self.device.emit(&[event])

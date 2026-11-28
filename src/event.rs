@@ -40,6 +40,16 @@ pub enum Event {
 }
 
 impl Event {
+    // Convert evdev's raw InputEvent to xremap's internal Event
+    pub fn new(device: Rc<InputDeviceInfo>, event: InputEvent) -> Event {
+        let event = match event.event_type() {
+            EventType::KEY => Event::KeyEvent(device, KeyEvent::new_with(event.code(), event.value())),
+            EventType::RELATIVE => Event::RelativeEvent(device, RelativeEvent::new_with(event.code(), event.value())),
+            _ => Event::OtherEvents(event),
+        };
+        event
+    }
+
     #[allow(warnings)]
     pub fn key_release2(device: Rc<InputDeviceInfo>, code: Key) -> Event {
         Event::KeyEvent(device, KeyEvent::new(code, KeyValue::Release))
@@ -72,30 +82,6 @@ pub struct KeyEvent {
     pub value: KeyValue,
 }
 
-#[derive(Debug, Clone)]
-pub struct RelativeEvent {
-    pub code: u16,
-    pub value: i32,
-}
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub enum KeyValue {
-    Press,
-    Release,
-    Repeat,
-}
-impl Event {
-    // Convert evdev's raw InputEvent to xremap's internal Event
-    pub fn new(device: Rc<InputDeviceInfo>, event: InputEvent) -> Event {
-        let event = match event.event_type() {
-            EventType::KEY => Event::KeyEvent(device, KeyEvent::new_with(event.code(), event.value())),
-            EventType::RELATIVE => Event::RelativeEvent(device, RelativeEvent::new_with(event.code(), event.value())),
-            _ => Event::OtherEvents(event),
-        };
-        event
-    }
-}
-
 impl KeyEvent {
     // Constructor with newer interface
     pub fn new(key: Key, value: KeyValue) -> KeyEvent {
@@ -105,7 +91,7 @@ impl KeyEvent {
     // Constructor with legacy interface
     pub fn new_with(code: u16, value: i32) -> KeyEvent {
         let key = Key::new(code);
-        let value = KeyValue::new(value).unwrap();
+        let value = KeyValue::new(value);
         KeyEvent::new(key, value)
     }
 
@@ -116,6 +102,12 @@ impl KeyEvent {
     pub fn value(&self) -> i32 {
         self.value.value()
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct RelativeEvent {
+    pub code: u16,
+    pub value: i32,
 }
 
 // constructor for relative events.
@@ -151,15 +143,22 @@ impl RelativeEvent {
     }
 }
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum KeyValue {
+    Press,
+    Release,
+    Repeat,
+}
+
 impl KeyValue {
-    pub fn new(value: i32) -> Option<KeyValue> {
-        let event_value = match value {
+    fn new(value: i32) -> KeyValue {
+        match value {
             0 => KeyValue::Release,
             1 => KeyValue::Press,
             2 => KeyValue::Repeat,
-            _ => return None,
-        };
-        Some(event_value)
+            // Fallback if invalid event was received
+            _ => KeyValue::Release,
+        }
     }
 
     fn value(&self) -> i32 {

@@ -1,15 +1,17 @@
 use crate::action::Action;
 use crate::client::WMClient;
+use crate::config::interruptable::Interruptable;
 use crate::config::key_combo::{KeyCombo, Modifier};
 use crate::config::keymap::{build_override_table, KeymapEntry};
 use crate::config::keymap_action::KeymapAction;
 use crate::config::keymap_action_without_args::ActionWithoutArgs;
-use crate::config::modmap_operator::{Interruptable, KeyAction, ModmapOperator, MultiPurposeKey, PressReleaseKey};
+use crate::config::modmap_operator::{KeyAction, ModmapOperator, MultiPurposeKey, PressReleaseKey};
 use crate::config::nested_remap::Remap;
 use crate::config::Config;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, RelativeEvent};
 use crate::operator_handler::OperatorHandler;
+use crate::timeout_manager::TimeoutManager;
 use crate::KeyValue;
 use evdev::KeyCode as Key;
 use log::{debug, warn};
@@ -60,19 +62,14 @@ impl AsFd for EventHandler {
 }
 
 impl EventHandler {
-    pub fn new(
-        override_timer: TimerFd,
-        mode: &str,
-        keypress_delay: Duration,
-        operator_handler: Option<OperatorHandler>,
-    ) -> EventHandler {
+    pub fn new(override_timer: TimerFd, config: &Config) -> EventHandler {
         EventHandler {
             modifiers: vec![],
             pressed_keys: HashMap::new(),
             multi_purpose_keys: HashMap::new(),
-            matching_state: MatchingState::new(override_timer, mode, keypress_delay),
+            matching_state: MatchingState::new(override_timer, config),
             emit: vec![],
-            operator_handler,
+            operator_handler: OperatorHandler::new(config),
         }
     }
 
@@ -106,10 +103,11 @@ impl EventHandler {
         mut events: Vec<Event>,
         config: &Config,
         wmclient: &mut WMClient,
+        timeout_manager: &Rc<TimeoutManager>,
     ) -> Result<Vec<Action>, Box<dyn Error>> {
         if let Some(handler) = &mut self.operator_handler {
             wmclient.clear_app_class_and_title();
-            events = handler.map_events(events, wmclient);
+            events = handler.map_events(events, wmclient, timeout_manager);
         };
 
         debug_assert!(self.emit.is_empty());
@@ -129,7 +127,7 @@ impl EventHandler {
             for event in modmap_events {
                 match event {
                     Event::KeyEvent(device, key_event) => {
-                        self.on_key_event(key_event.key, key_event.value(), &device, config, wmclient)?;
+                        self.on_key_event(key_event.key, key_event.value, &device, config, wmclient)?;
                     }
                     Event::RelativeEvent(device, relative_event) => {
                         // Send as disguised-event
@@ -158,12 +156,10 @@ impl EventHandler {
                     }
                     Event::ByPass(key_event) => {
                         let key = key_event.key;
-                        let value = key_event.value();
                         if MODIFIER_KEYS.contains(&key) || config.virtual_modifiers.contains(&key) {
-                            self.update_modifier(key, value);
+                            self.update_modifier(key, key_event.value);
                         }
-                        self.emit
-                            .push(Action::KeyEvent(KeyEvent::new(key, KeyValue::new(value).unwrap())));
+                        self.emit.push(Action::KeyEvent(key_event));
                     }
                     Event::ByPassLocal(..) | Event::ExpmapActions { .. } => unreachable!(),
                 }
@@ -182,7 +178,7 @@ impl EventHandler {
     fn on_key_event(
         &mut self,
         key: Key,
-        value: i32,
+        value: KeyValue,
         device: &Rc<InputDeviceInfo>,
         config: &Config,
         wmclient: &mut WMClient,
@@ -190,7 +186,7 @@ impl EventHandler {
         let mod_trigger = config.virtual_modifiers.contains(&key) || MODIFIER_KEYS.contains(&key);
         // Apply keymap
         let mut matched = false;
-        if is_pressed(value) {
+        if value == KeyValue::Press || value == KeyValue::Repeat {
             if let Some(actions) = self.find_keymap(config, &key, device, wmclient, mod_trigger)? {
                 self.dispatch_actions(&actions, &key, mod_trigger)?;
                 matched = true;
@@ -203,12 +199,10 @@ impl EventHandler {
         } else if MODIFIER_KEYS.contains(&key) {
             // Modifiers are always sent and updated. No matter if they match or not.
             self.update_modifier(key, value);
-            self.emit
-                .push(Action::KeyEvent(KeyEvent::new(key, KeyValue::new(value).unwrap())));
+            self.emit.push(Action::KeyEvent(KeyEvent::new(key, value)));
         } else if !matched {
             // Normal keys are only sent if not matching.
-            self.emit
-                .push(Action::KeyEvent(KeyEvent::new(key, KeyValue::new(value).unwrap())));
+            self.emit.push(Action::KeyEvent(KeyEvent::new(key, value)));
         }
 
         Ok(())
@@ -815,14 +809,18 @@ impl EventHandler {
         (extra_modifiers, missing_modifiers)
     }
 
-    fn update_modifier(&mut self, key: Key, value: i32) {
-        if value == PRESS {
-            if !self.modifiers.contains(&key) {
-                self.modifiers.push(key);
+    fn update_modifier(&mut self, key: Key, value: KeyValue) {
+        match value {
+            KeyValue::Press => {
+                if !self.modifiers.contains(&key) {
+                    self.modifiers.push(key);
+                }
             }
-        } else if value == RELEASE {
-            self.modifiers.retain(|&x| x != key);
-        }
+            KeyValue::Release => {
+                self.modifiers.retain(|&x| x != key);
+            }
+            KeyValue::Repeat => {}
+        };
     }
 }
 
@@ -855,12 +853,6 @@ pub const MODIFIER_KEYS: [Key; 8] = [
     Key::KEY_LEFTMETA,
     Key::KEY_RIGHTMETA,
 ];
-
-// ---
-
-fn is_pressed(value: i32) -> bool {
-    value == PRESS || value == REPEAT
-}
 
 // InputEvent#value
 pub const RELEASE: i32 = 0;
@@ -1058,10 +1050,10 @@ struct MatchingState {
 }
 
 impl MatchingState {
-    pub fn new(override_timer: TimerFd, mode: &str, keypress_delay: Duration) -> Self {
+    pub fn new(override_timer: TimerFd, config: &Config) -> Self {
         Self {
-            keypress_delay,
-            mode: mode.to_string(),
+            keypress_delay: Duration::from_millis(config.keypress_delay_ms),
+            mode: config.default_mode.to_string(),
             mark_set: false,
             escape_next_key: false,
             override_remaps: vec![],

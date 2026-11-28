@@ -1,7 +1,7 @@
 use crate::client::WMClient;
 use crate::config::expmap::Expmap;
 use crate::config::expmap_operator::ExpmapOperator;
-use crate::config::ConfigBool;
+use crate::config::Config;
 use crate::emit_handler::EmitHandler;
 use crate::event::Event;
 use crate::event_handler::PRESS;
@@ -43,34 +43,34 @@ pub struct OperatorHandler {
 /// handles the last part 'AB'. If operators were only static, then it would be more complicated
 /// because they would have to keep track of the whether 'b' should be squashed or let through.
 impl OperatorHandler {
-    pub fn new(
-        experimental_map: &Vec<Expmap>,
-        bypass: ConfigBool,
-        timeout_manager: Rc<TimeoutManager>,
-    ) -> OperatorHandler {
+    pub fn new(config: &Config) -> Option<OperatorHandler> {
+        if config.experimental_map.is_empty() {
+            return None;
+        };
+
         let mut lookup_map: HashMap<Key, Vec<OperatorEntry>> = HashMap::new();
 
-        for expmap in experimental_map {
-            let bypass = bypass.overwrite(expmap.bypass);
+        for expmap in &config.experimental_map {
+            let bypass = config.bypass.overwrite(expmap.bypass);
 
             for chord in &expmap.chords {
-                let operators = SimOperator::get_ops(chord.clone().finish(bypass), timeout_manager.clone());
+                let operators = SimOperator::get_ops(chord.clone().finish(bypass));
 
                 append(operators, &mut lookup_map, expmap);
             }
 
             for (key, op) in &expmap.remap {
-                let operators = get_static_operators(*key, op, &timeout_manager, bypass);
+                let operators = get_static_operators(*key, op, bypass);
                 append(operators, &mut lookup_map, expmap);
             }
         }
 
-        OperatorHandler {
+        Some(OperatorHandler {
             active: vec![],
             candidates: None,
             lookup_map,
             emit_handler: EmitHandler::new(),
-        }
+        })
     }
 
     #[cfg(test)]
@@ -83,16 +83,29 @@ impl OperatorHandler {
     #[cfg(test)]
     pub fn map_evs(&mut self, events: Vec<Event>) -> Vec<Event> {
         let mut wmclient = WMClient::new("none", Box::new(crate::client::null_client::NullClient), false);
-        self.map_events(events, &mut wmclient)
+        let timeout_manager = Rc::new(TimeoutManager::new());
+        self.map_events(events, &mut wmclient, &timeout_manager)
     }
 
-    pub fn map_events(&mut self, events: Vec<Event>, wmclient: &mut WMClient) -> Vec<Event> {
+    pub fn map_events(
+        &mut self,
+        events: Vec<Event>,
+        wmclient: &mut WMClient,
+        timeout_manager: &Rc<TimeoutManager>,
+    ) -> Vec<Event> {
         events
             .into_iter()
             .flat_map(|event| {
                 self.emit_handler.on_event(&event);
 
-                let events = process_event(event, &mut self.active, &mut self.candidates, &self.lookup_map, wmclient);
+                let events = process_event(
+                    event,
+                    &mut self.active,
+                    &mut self.candidates,
+                    &self.lookup_map,
+                    wmclient,
+                    timeout_manager,
+                );
 
                 self.emit_handler.map_output(events)
             })
@@ -101,21 +114,14 @@ impl OperatorHandler {
 }
 
 /// Makes the static operators, that is needed for the given configuration file definition.
-fn get_static_operators(
-    key: Key,
-    op: &ExpmapOperator,
-    timeout_manager: &Rc<TimeoutManager>,
-    bypass: bool,
-) -> Vec<(Key, Box<dyn StaticOperator>)> {
+fn get_static_operators(key: Key, op: &ExpmapOperator, bypass: bool) -> Vec<(Key, Box<dyn StaticOperator>)> {
     match op {
-        ExpmapOperator::DoubleTap(dbltap) => {
-            DoubleTapOperator::get_ops(key, dbltap.clone().finish(bypass), timeout_manager.clone())
-        }
+        ExpmapOperator::DoubleTap(dbltap) => DoubleTapOperator::get_ops(key, dbltap.clone().finish(bypass)),
         ExpmapOperator::Throttle(definition) => ThrottleOperator::get_ops(key, definition.clone().finish(bypass)),
         ExpmapOperator::OneShot(definition) => OneshotOperator::get_ops(key, definition.clone().finish(bypass)),
         ExpmapOperator::Select(operators) => operators
             .iter()
-            .flat_map(|operator| get_static_operators(key, operator, &timeout_manager, bypass))
+            .flat_map(|operator| get_static_operators(key, operator, bypass))
             .collect(),
     }
 }
@@ -184,6 +190,7 @@ fn process_event(
     candidates: &mut Option<Candidates>,
     lookup_map: &HashMap<Key, Vec<OperatorEntry>>,
     wmclient: &mut WMClient,
+    timeout_manager: &Rc<TimeoutManager>,
 ) -> Vec<Event> {
     // The events that have passed fully through the operators.
     let mut emit: Vec<Event> = vec![];
@@ -226,7 +233,15 @@ fn process_event(
                                 candidates.events.push(event.clone());
                                 try_candidates(event, &mut left, candidates)
                             }
-                            None => static_lookup(event, &mut left, candidates, &lookup_map, &mut emit, wmclient),
+                            None => static_lookup(
+                                event,
+                                &mut left,
+                                candidates,
+                                &lookup_map,
+                                &mut emit,
+                                wmclient,
+                                timeout_manager,
+                            ),
                         };
                     }
                 };
@@ -345,6 +360,7 @@ fn static_lookup(
     lookup_map: &HashMap<Key, Vec<OperatorEntry>>,
     emit: &mut Vec<Event>,
     wmclient: &mut WMClient,
+    timeout_manager: &Rc<TimeoutManager>,
 ) {
     debug_assert!(candidates.is_none());
 
@@ -388,7 +404,7 @@ fn static_lookup(
                     true
                 })
                 .map(|entry| Candidate {
-                    operator: entry.operator.get_active_operator(&event),
+                    operator: entry.operator.get_active(&event, timeout_manager),
                     state: CandidateState::Matching,
                     unhandled: vec![],
                 })

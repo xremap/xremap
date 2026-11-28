@@ -1,4 +1,5 @@
-use crate::event_handler::{MODIFIER_KEYS, PRESS, RELEASE};
+use crate::event_handler::MODIFIER_KEYS;
+use crate::KeyValue;
 use evdev::KeyCode;
 use log::debug;
 use std::collections::HashMap;
@@ -11,7 +12,7 @@ pub struct ThrottleEmit {
     last_mod: Instant,
     // When any ordinary key was last pressed.
     last_key_press: Instant,
-    last_specific_key_press: HashMap<u16, Instant>,
+    last_specific_key_press: HashMap<KeyCode, Instant>,
 }
 
 /// Delay (if needed) between press and release of the same key. But not the other way around.
@@ -27,27 +28,34 @@ impl ThrottleEmit {
         }
     }
 
-    pub fn sleep_if_needed(&mut self, key: KeyCode, value: i32) {
+    pub fn sleep_if_needed(&mut self, key: KeyCode, value: KeyValue) {
         if MODIFIER_KEYS.contains(&key) {
-            if value == PRESS || value == RELEASE {
-                self.sleep(self.last_key_press.elapsed());
+            match value {
+                KeyValue::Press | KeyValue::Release => {
+                    self.sleep(self.last_key_press.elapsed());
 
-                self.last_mod = Instant::now();
-            }
+                    self.last_mod = Instant::now();
+                }
+                KeyValue::Repeat => {}
+            };
         } else {
-            if value == RELEASE {
-                match self.last_specific_key_press.get(&key.0) {
-                    Some(last_press) => self.sleep(last_press.elapsed()),
-                    None => {
-                        // nothing to do
+            match value {
+                KeyValue::Press => {
+                    self.sleep(self.last_mod.elapsed());
+
+                    self.last_key_press = Instant::now();
+                    self.last_specific_key_press.insert(key, Instant::now());
+                }
+                KeyValue::Release => {
+                    match self.last_specific_key_press.get(&key) {
+                        Some(last_press) => self.sleep(last_press.elapsed()),
+                        None => {
+                            // nothing to do
+                        }
                     }
                 }
-            } else if value == PRESS {
-                self.sleep(self.last_mod.elapsed());
-
-                self.last_key_press = Instant::now();
-                self.last_specific_key_press.insert(key.0, Instant::now());
-            }
+                KeyValue::Repeat => {}
+            };
         };
     }
 

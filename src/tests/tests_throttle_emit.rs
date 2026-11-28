@@ -1,7 +1,6 @@
-use crate::event_handler::{PRESS, RELEASE};
 use crate::throttle_emit::ThrottleEmit;
+use crate::{KeyCode, KeyValue};
 use anyhow::Result;
-use evdev::KeyCode;
 use std::thread::sleep;
 use std::time::{Duration, SystemTime};
 
@@ -19,7 +18,7 @@ fn get_handler() -> ThrottleEmit {
     handler
 }
 
-fn has_delay(handler: &mut ThrottleEmit, key: KeyCode, value: i32) -> Result<bool> {
+fn has_delay(handler: &mut ThrottleEmit, key: KeyCode, value: KeyValue) -> Result<bool> {
     let time = SystemTime::now();
     handler.sleep_if_needed(key, value);
     Ok(time.elapsed()? > MINIMUM_DELAY)
@@ -29,9 +28,9 @@ fn has_delay(handler: &mut ThrottleEmit, key: KeyCode, value: i32) -> Result<boo
 fn test_press_key_then_release_same_key_without_delay() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_A, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Press)?);
 
-    assert!(has_delay(&mut handler, KeyCode::KEY_A, RELEASE)?);
+    assert!(has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Release)?);
 
     Ok(())
 }
@@ -40,11 +39,11 @@ fn test_press_key_then_release_same_key_without_delay() -> Result<()> {
 fn test_press_key_then_release_same_key_with_delay() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_A, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Press)?);
 
     sleep(DELAY); // So no delay is needed
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_A, RELEASE)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Release)?);
 
     Ok(())
 }
@@ -53,9 +52,9 @@ fn test_press_key_then_release_same_key_with_delay() -> Result<()> {
 fn test_press_key_then_release_other_key_without_delay() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_A, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Press)?);
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_B, RELEASE)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_B, KeyValue::Release)?);
 
     Ok(())
 }
@@ -64,9 +63,9 @@ fn test_press_key_then_release_other_key_without_delay() -> Result<()> {
 fn test_press_key_then_press_mod_without_delay() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_A, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Press)?);
 
-    assert!(has_delay(&mut handler, KeyCode::KEY_LEFTALT, PRESS)?);
+    assert!(has_delay(&mut handler, KeyCode::KEY_LEFTALT, KeyValue::Press)?);
 
     Ok(())
 }
@@ -75,11 +74,11 @@ fn test_press_key_then_press_mod_without_delay() -> Result<()> {
 fn test_press_key_then_press_mod_with_delay() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_A, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Press)?);
 
     sleep(DELAY); // So no delay is needed
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_LEFTALT, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_LEFTALT, KeyValue::Press)?);
 
     Ok(())
 }
@@ -88,9 +87,9 @@ fn test_press_key_then_press_mod_with_delay() -> Result<()> {
 fn test_press_key_then_release_mod_without_delay() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_A, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Press)?);
 
-    assert!(has_delay(&mut handler, KeyCode::KEY_LEFTALT, RELEASE)?);
+    assert!(has_delay(&mut handler, KeyCode::KEY_LEFTALT, KeyValue::Release)?);
 
     Ok(())
 }
@@ -99,11 +98,11 @@ fn test_press_key_then_release_mod_without_delay() -> Result<()> {
 fn test_press_key_then_release_mod_with_delay() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_A, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Press)?);
 
     sleep(DELAY); // So no delay is needed
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_LEFTALT, RELEASE)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_LEFTALT, KeyValue::Release)?);
 
     Ok(())
 }
@@ -112,9 +111,9 @@ fn test_press_key_then_release_mod_with_delay() -> Result<()> {
 fn test_press_mod_then_press_key_without_delay() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_LEFTALT, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_LEFTALT, KeyValue::Press)?);
 
-    assert!(has_delay(&mut handler, KeyCode::KEY_A, PRESS)?);
+    assert!(has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Press)?);
 
     Ok(())
 }
@@ -123,9 +122,9 @@ fn test_press_mod_then_press_key_without_delay() -> Result<()> {
 fn test_press_mod_then_release_key_without_delay() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_LEFTALT, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_LEFTALT, KeyValue::Press)?);
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_A, RELEASE)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Release)?);
 
     Ok(())
 }
@@ -134,9 +133,9 @@ fn test_press_mod_then_release_key_without_delay() -> Result<()> {
 fn test_both_press_and_release_delays_after_mod() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_LEFTCTRL, PRESS)?);
-    assert!(has_delay(&mut handler, KeyCode::KEY_V, PRESS)?);
-    assert!(has_delay(&mut handler, KeyCode::KEY_V, RELEASE)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_LEFTCTRL, KeyValue::Press)?);
+    assert!(has_delay(&mut handler, KeyCode::KEY_V, KeyValue::Press)?);
+    assert!(has_delay(&mut handler, KeyCode::KEY_V, KeyValue::Release)?);
 
     Ok(())
 }
@@ -145,9 +144,9 @@ fn test_both_press_and_release_delays_after_mod() -> Result<()> {
 fn test_two_different_keys_pressed_around_mod_press() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_A, PRESS)?);
-    assert!(has_delay(&mut handler, KeyCode::KEY_LEFTCTRL, PRESS)?);
-    assert!(has_delay(&mut handler, KeyCode::KEY_B, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Press)?);
+    assert!(has_delay(&mut handler, KeyCode::KEY_LEFTCTRL, KeyValue::Press)?);
+    assert!(has_delay(&mut handler, KeyCode::KEY_B, KeyValue::Press)?);
 
     Ok(())
 }
@@ -156,9 +155,9 @@ fn test_two_different_keys_pressed_around_mod_press() -> Result<()> {
 fn test_two_different_keys_pressed_around_mod_release() -> Result<()> {
     let mut handler = get_handler();
 
-    assert!(!has_delay(&mut handler, KeyCode::KEY_A, PRESS)?);
-    assert!(has_delay(&mut handler, KeyCode::KEY_LEFTCTRL, RELEASE)?);
-    assert!(has_delay(&mut handler, KeyCode::KEY_B, PRESS)?);
+    assert!(!has_delay(&mut handler, KeyCode::KEY_A, KeyValue::Press)?);
+    assert!(has_delay(&mut handler, KeyCode::KEY_LEFTCTRL, KeyValue::Release)?);
+    assert!(has_delay(&mut handler, KeyCode::KEY_B, KeyValue::Press)?);
 
     Ok(())
 }

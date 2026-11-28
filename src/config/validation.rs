@@ -1,4 +1,4 @@
-use crate::config::key_combo::{EmitMode, ParseCombo};
+use crate::config::key_combo::EmitMode;
 use crate::config::keymap_action::{KeymapAction, ParseKeymapAction};
 use crate::config::keymap_action_without_args::ActionWithoutArgs;
 use crate::config::modmap_operator::ParseModmapOperator;
@@ -6,18 +6,19 @@ use crate::config::ParseConfig;
 use crate::event_handler::{DISGUISED_EVENT_OFFSETTER, KEY_MATCH_ANY};
 use anyhow::bail;
 use evdev::KeyCode as Key;
-use indexmap::IndexMap;
 
 pub fn validate_config_file(config: &ParseConfig) -> anyhow::Result<()> {
     for modmap in &config.modmap {
         for (key, operator) in &modmap.remap {
-            traverse_modmap_keys(&vec![*key])?;
+            traverse_modmap_keys(&vec![key.0])?;
             traverse_modmap_operator(operator)?;
         }
     }
 
     for keymap in &config.keymap {
-        traverse_remap(&keymap.remap)?;
+        for (_, actions) in &keymap.remap {
+            traverse_actions(&ParseKeymapAction::finish(actions.clone().into_vec(), EmitMode::Combo))?;
+        }
     }
 
     for expmap in &config.experimental_map {
@@ -74,14 +75,6 @@ fn traverse_modmap_operator(operator: &ParseModmapOperator) -> anyhow::Result<()
             traverse_actions(&operator.release)?;
         }
     };
-
-    Ok(())
-}
-
-fn traverse_remap(keymap: &IndexMap<ParseCombo, Vec<ParseKeymapAction>>) -> anyhow::Result<()> {
-    for (_, actions) in keymap {
-        traverse_actions(&ParseKeymapAction::finish(actions.clone(), EmitMode::Combo))?;
-    }
 
     Ok(())
 }
