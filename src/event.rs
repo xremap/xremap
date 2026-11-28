@@ -40,6 +40,16 @@ pub enum Event {
 }
 
 impl Event {
+    // Convert evdev's raw InputEvent to xremap's internal Event
+    pub fn new(device: Rc<InputDeviceInfo>, event: InputEvent) -> Event {
+        let event = match event.event_type() {
+            EventType::KEY => Event::KeyEvent(device, KeyEvent::new_with(event.code(), event.value())),
+            EventType::RELATIVE => Event::RelativeEvent(device, RelativeEvent::new_with(event.code(), event.value())),
+            _ => Event::OtherEvents(event),
+        };
+        event
+    }
+
     #[allow(warnings)]
     pub fn key_release2(device: Rc<InputDeviceInfo>, code: Key) -> Event {
         Event::KeyEvent(device, KeyEvent::new(code, KeyValue::Release))
@@ -72,30 +82,6 @@ pub struct KeyEvent {
     pub value: KeyValue,
 }
 
-#[derive(Debug, Clone)]
-pub struct RelativeEvent {
-    pub code: u16,
-    pub value: i32,
-}
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub enum KeyValue {
-    Press,
-    Release,
-    Repeat,
-}
-impl Event {
-    // Convert evdev's raw InputEvent to xremap's internal Event
-    pub fn new(device: Rc<InputDeviceInfo>, event: InputEvent) -> Event {
-        let event = match event.event_type() {
-            EventType::KEY => Event::KeyEvent(device, KeyEvent::new_with(event.code(), event.value())),
-            EventType::RELATIVE => Event::RelativeEvent(device, RelativeEvent::new_with(event.code(), event.value())),
-            _ => Event::OtherEvents(event),
-        };
-        event
-    }
-}
-
 impl KeyEvent {
     // Constructor with newer interface
     pub fn new(key: Key, value: KeyValue) -> KeyEvent {
@@ -116,6 +102,12 @@ impl KeyEvent {
     pub fn value(&self) -> i32 {
         self.value.value()
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct RelativeEvent {
+    pub code: u16,
+    pub value: i32,
 }
 
 // constructor for relative events.
@@ -149,6 +141,13 @@ impl RelativeEvent {
         };
         Key(code)
     }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum KeyValue {
+    Press,
+    Release,
+    Repeat,
 }
 
 impl KeyValue {
