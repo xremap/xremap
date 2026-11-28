@@ -52,11 +52,7 @@ impl ActionDispatcher {
         Ok(None)
     }
 
-    fn handle_non_fatal_action(
-        &mut self,
-        action: Action,
-        mainctrl: &mut MainController,
-    ) -> anyhow::Result<Option<MainAction>> {
+    fn handle_non_fatal_action(&mut self, action: Action, mainctrl: &mut MainController) -> anyhow::Result<()> {
         match action {
             Action::KeyEvent(_)
             | Action::RelativeEvent(_)
@@ -85,7 +81,7 @@ impl ActionDispatcher {
             }
         }
 
-        Ok(None)
+        Ok(())
     }
 
     fn get_window_info(&mut self, mainctrl: &mut MainController) -> std::io::Result<String> {
