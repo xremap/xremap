@@ -3,6 +3,7 @@ use crate::config::expmap_operator::ThrottleDefinition;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent};
 use crate::operators::{ActiveOperator, OperatorAction, StaticOperator};
+use crate::timeout_manager::TimeoutManager;
 use crate::KeyValue;
 use evdev::KeyCode as Key;
 use std::rc::Rc;
@@ -22,7 +23,7 @@ impl ThrottleOperator {
 }
 
 impl StaticOperator for ThrottleOperator {
-    fn get_active_operator(&self, event: &Event) -> Box<dyn ActiveOperator> {
+    fn get_active(&self, event: &Event, _: &Rc<TimeoutManager>) -> Box<dyn ActiveOperator> {
         match event {
             Event::KeyEvent(_, _) => Box::new(ActiveThrottleOperator {
                 key: self.key,

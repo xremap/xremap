@@ -72,7 +72,7 @@ impl ActionDispatcher {
                 unreachable!();
             }
             Action::CloseByAppClass(app_class) => {
-                mainctrl.wmclient().close_windows_by_app_class(&app_class)?;
+                mainctrl.wmclient.close_windows_by_app_class(&app_class)?;
             }
             Action::PopWindowInfo => {
                 let msg = self.get_window_info(mainctrl)?;
@@ -82,7 +82,7 @@ impl ActionDispatcher {
                 println!("{}", self.get_window_info(mainctrl)?);
             }
             Action::PrintWindowList => {
-                let windows = mainctrl.wmclient().window_list()?;
+                let windows = mainctrl.wmclient.window_list()?;
                 print_windows(windows)?;
             }
         }
@@ -91,9 +91,8 @@ impl ActionDispatcher {
     }
 
     fn get_window_info(&mut self, mainctrl: &mut MainController) -> std::io::Result<String> {
-        let wmclient = mainctrl.wmclient();
-        let title = wmclient.current_window().unwrap_or_default();
-        let app_class = wmclient.current_application().unwrap_or_default();
+        let title = mainctrl.wmclient.current_window().unwrap_or_default();
+        let app_class = mainctrl.wmclient.current_application().unwrap_or_default();
 
         Ok(format!("title: {title}\napp: {app_class}"))
     }

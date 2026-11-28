@@ -11,6 +11,7 @@ use crate::config::Config;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, RelativeEvent};
 use crate::operator_handler::OperatorHandler;
+use crate::timeout_manager::TimeoutManager;
 use crate::KeyValue;
 use evdev::KeyCode as Key;
 use log::{debug, warn};
@@ -107,10 +108,11 @@ impl EventHandler {
         mut events: Vec<Event>,
         config: &Config,
         wmclient: &mut WMClient,
+        timeout_manager: &Rc<TimeoutManager>,
     ) -> Result<Vec<Action>, Box<dyn Error>> {
         if let Some(handler) = &mut self.operator_handler {
             wmclient.clear_app_class_and_title();
-            events = handler.map_events(events, wmclient);
+            events = handler.map_events(events, wmclient, timeout_manager);
         };
 
         debug_assert!(self.emit.is_empty());

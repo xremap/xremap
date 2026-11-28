@@ -269,11 +269,12 @@ pub fn xremap_cli(mut plugin: impl Plugin) -> anyhow::Result<()> {
         let mut ipc = build_ipc(&config)?;
 
         // Default allow launch (Change to false in a major upgrade)
-        let mut mainctrl = MainController::new(!no_window_logging, allow_launch.unwrap_or(true), desktop);
+        let mut mainctrl =
+            MainController::new(!no_window_logging, allow_launch.unwrap_or(true), desktop, timeout_manager.clone());
 
         // OperatorHandler
         let operator_handler = if config.experimental_map.len() > 0 {
-            Some(OperatorHandler::new(&config.experimental_map, config.bypass, timeout_manager.clone()))
+            Some(OperatorHandler::new(&config.experimental_map, config.bypass))
         } else {
             None
         };
@@ -576,7 +577,7 @@ fn handle_events<T: Plugin>(
     };
 
     let actions = handler
-        .on_events(events, config, mainctrl.wmclient())
+        .on_events(events, config, &mut mainctrl.wmclient, &mainctrl.timeout_manager)
         .map_err(|err| anyhow!("EventHandler failed: {err:?}"))?;
 
     for action in actions {

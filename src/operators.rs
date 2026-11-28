@@ -2,12 +2,13 @@ use crate::config::application::ApplicationMatch;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent};
 use crate::event_handler::{PRESS, RELEASE, REPEAT};
+use crate::timeout_manager::TimeoutManager;
 use std::fmt::Debug;
 use std::rc::Rc;
 
 pub trait StaticOperator: Debug {
     // Return a candidate when the start_key is pressed.
-    fn get_active_operator(&self, event: &Event) -> Box<dyn ActiveOperator>;
+    fn get_active(&self, event: &Event, timeout_manager: &Rc<TimeoutManager>) -> Box<dyn ActiveOperator>;
 }
 
 #[derive(Debug, Clone)]

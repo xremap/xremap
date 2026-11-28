@@ -571,7 +571,7 @@ fn test_keymap_repeat() {
 
 pub fn get_handler_from_config(config: &str) -> anyhow::Result<OperatorHandler> {
     let config = Config::new_from_str(config).unwrap();
-    Ok(OperatorHandler::new(&config.experimental_map, config.bypass, Rc::new(TimeoutManager::new())))
+    Ok(OperatorHandler::new(&config.experimental_map, config.bypass))
 }
 
 pub fn assert_events(actual: impl AsRef<Vec<Event>>, expected: impl AsRef<Vec<Event>>) {
@@ -601,6 +601,7 @@ pub struct EventHandlerForTest {
     event_handler: EventHandler,
     config: Config,
     wmclient: WMClient,
+    timeout_manager: Rc<TimeoutManager>,
 }
 
 impl EventHandlerForTest {
@@ -611,14 +612,14 @@ impl EventHandlerForTest {
     pub fn new_with_current_application(config_yaml: &str, current_application: Option<String>) -> Self {
         let timer = TimerFd::new(ClockId::CLOCK_MONOTONIC, TimerFlags::empty()).unwrap();
         let config = Config::new_from_str(config_yaml).unwrap();
-        let operator_handler =
-            Some(OperatorHandler::new(&config.experimental_map, config.bypass, Rc::new(TimeoutManager::new())));
+        let operator_handler = Some(OperatorHandler::new(&config.experimental_map, config.bypass));
         let event_handler = EventHandler::new(timer, &config.default_mode, Duration::from_micros(0), operator_handler);
 
         Self {
             event_handler,
             config,
             wmclient: WMClient::new("static", Box::new(StaticClient { current_application }), false),
+            timeout_manager: Rc::new(TimeoutManager::new()),
         }
     }
 
@@ -630,7 +631,7 @@ impl EventHandlerForTest {
     pub fn assert(&mut self, events: Vec<Event>, actions: Vec<Action>) {
         let actual = self
             .event_handler
-            .on_events(events, &self.config, &mut self.wmclient)
+            .on_events(events, &self.config, &mut self.wmclient, &self.timeout_manager)
             .unwrap();
 
         // Useful for writing new test cases
