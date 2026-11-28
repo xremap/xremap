@@ -10,7 +10,7 @@ use evdev::KeyCode as Key;
 pub fn validate_config_file(config: &ParseConfig) -> anyhow::Result<()> {
     for modmap in &config.modmap {
         for (key, operator) in &modmap.remap {
-            traverse_modmap_keys(&vec![*key])?;
+            traverse_modmap_keys(&vec![key.0])?;
             traverse_modmap_operator(operator)?;
         }
     }
