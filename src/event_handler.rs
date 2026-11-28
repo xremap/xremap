@@ -1,10 +1,11 @@
 use crate::action::Action;
 use crate::client::WMClient;
+use crate::config::interruptable::Interruptable;
 use crate::config::key_combo::{KeyCombo, Modifier};
 use crate::config::keymap::{build_override_table, KeymapEntry};
 use crate::config::keymap_action::KeymapAction;
 use crate::config::keymap_action_without_args::ActionWithoutArgs;
-use crate::config::modmap_operator::{Interruptable, KeyAction, ModmapOperator, MultiPurposeKey, PressReleaseKey};
+use crate::config::modmap_operator::{KeyAction, ModmapOperator, MultiPurposeKey, PressReleaseKey};
 use crate::config::nested_remap::Remap;
 use crate::config::Config;
 use crate::device::InputDeviceInfo;
