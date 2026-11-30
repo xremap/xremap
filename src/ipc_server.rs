@@ -41,6 +41,9 @@ use std::rc::Rc;
 //       optional `*N` repeat suffix.
 //   {"command":"keydown","combos":["shift"]} / {"command":"keyup",...}
 //       Only the press / only the release half.
+//   {"command":"click","buttons":["left","middle","right"]}
+//   {"command":"wheel","amount":-2} / {"command":"hwheel","amount":1}
+//   {"command":"mousemove","x":4,"y":-4}
 //   {"command":"sleep","milliseconds":100}
 //       Pause command processing for 1..=5000 ms.
 //
@@ -185,6 +188,16 @@ pub enum IpcCommand {
     },
     /// Pause command processing; maps to the existing Action::Delay.
     Sleep(std::time::Duration),
+    /// Scroll by `amount` lines (REL_WHEEL) or columns (REL_HWHEEL).
+    Wheel {
+        horizontal: bool,
+        amount: i32,
+    },
+    /// Move the pointer by x/y units, sent as one REL_X/REL_Y batch.
+    MoveMouse {
+        x: i32,
+        y: i32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -289,6 +302,45 @@ pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (
             }
             (Some(IpcCommand::Sleep(Duration::from_millis(milliseconds))), Reply::Ok)
         }
+        ClientCommand::Click { buttons } => {
+            if !inject_enabled {
+                return injection_disabled();
+            }
+            match parse_click_request(&buttons) {
+                Ok(command) => (Some(command), Reply::Ok),
+                Err(reason) => (None, Reply::Err(reason)),
+            }
+        }
+        ClientCommand::Wheel { amount } => {
+            if !inject_enabled {
+                return injection_disabled();
+            }
+            (
+                Some(IpcCommand::Wheel {
+                    horizontal: false,
+                    amount,
+                }),
+                Reply::Ok,
+            )
+        }
+        ClientCommand::Hwheel { amount } => {
+            if !inject_enabled {
+                return injection_disabled();
+            }
+            (
+                Some(IpcCommand::Wheel {
+                    horizontal: true,
+                    amount,
+                }),
+                Reply::Ok,
+            )
+        }
+        ClientCommand::Mousemove { x, y } => {
+            if !inject_enabled {
+                return injection_disabled();
+            }
+            (Some(IpcCommand::MoveMouse { x, y }), Reply::Ok)
+        }
     }
 }
 
@@ -319,6 +371,30 @@ fn parse_key_request(
         device,
         combos: parsed,
         phases,
+    })
+}
+
+/// `click` — button names map to the evdev BTN_* keys, so the command is a
+/// plain raw `key` tap and reuses the SendKey execution path.
+fn parse_click_request(buttons: &[String]) -> Result<IpcCommand, String> {
+    if buttons.is_empty() {
+        return Err("click requires a button (left/middle/right)".to_string());
+    }
+    let mut combos = Vec::with_capacity(buttons.len());
+    for button in buttons {
+        let key = match button.as_str() {
+            "left" | "1" => Key::BTN_LEFT,
+            "middle" | "2" => Key::BTN_MIDDLE,
+            "right" | "3" => Key::BTN_RIGHT,
+            _ => return Err(format!("unknown button: {button} (left/middle/right)")),
+        };
+        combos.push(Combo { modifiers: vec![], key });
+    }
+    Ok(IpcCommand::SendKey {
+        scope: InjectScope::Raw,
+        device: None,
+        combos,
+        phases: KeyPhases::Tap,
     })
 }
 
@@ -730,7 +806,7 @@ mod tests {
         // Line/column positions are stripped; the reason stays on one line.
         assert_eq!(
             cmd(r#"{"command":"explode"}"#, "insert", false).1,
-            Reply::Err("unknown variant `explode`, expected one of `ping`, `get-mode`, `set-mode`, `key`, `keydown`, `keyup`, `sleep`".into())
+            Reply::Err("unknown variant `explode`, expected one of `ping`, `get-mode`, `set-mode`, `key`, `keydown`, `keyup`, `sleep`, `click`, `wheel`, `hwheel`, `mousemove`".into())
         );
     }
 
@@ -987,6 +1063,77 @@ mod tests {
                 (Key::KEY_LEFTCTRL, KeyValue::Release),
             ]
         );
+    }
+
+    #[test]
+    fn click_command() {
+        let raw = |combos| {
+            Some(IpcCommand::SendKey {
+                scope: InjectScope::Raw,
+                device: None,
+                combos,
+                phases: KeyPhases::Tap,
+            })
+        };
+        let button = |key| Combo { modifiers: vec![], key };
+        assert_eq!(
+            cmd(&request("click", r#""buttons":["left"]"#), "insert", true),
+            (raw(vec![button(Key::BTN_LEFT)]), Reply::Ok)
+        );
+        assert_eq!(
+            cmd(&request("click", r#""buttons":["left","middle","right"]"#), "insert", true),
+            (raw(vec![button(Key::BTN_LEFT), button(Key::BTN_MIDDLE), button(Key::BTN_RIGHT)]), Reply::Ok)
+        );
+        // Numeric aliases and injection gating.
+        assert_eq!(
+            cmd(&request("click", r#""buttons":["3"]"#), "insert", true),
+            (raw(vec![button(Key::BTN_RIGHT)]), Reply::Ok)
+        );
+        assert_eq!(
+            cmd(&request("click", r#""buttons":["left"]"#), "insert", false).1,
+            Reply::Err("injection disabled".into())
+        );
+        assert_eq!(
+            cmd(&request("click", r#""buttons":["up"]"#), "insert", true).1,
+            Reply::Err("unknown button: up (left/middle/right)".into())
+        );
+        assert_eq!(
+            cmd(&request("click", r#""buttons":[]"#), "insert", true).1,
+            Reply::Err("click requires a button (left/middle/right)".into())
+        );
+    }
+
+    #[test]
+    fn wheel_and_mousemove_commands() {
+        assert_eq!(
+            cmd(&request("wheel", r#""amount":-2"#), "insert", true),
+            (
+                Some(IpcCommand::Wheel {
+                    horizontal: false,
+                    amount: -2
+                }),
+                Reply::Ok
+            )
+        );
+        assert_eq!(
+            cmd(&request("hwheel", r#""amount":1"#), "insert", true),
+            (
+                Some(IpcCommand::Wheel {
+                    horizontal: true,
+                    amount: 1
+                }),
+                Reply::Ok
+            )
+        );
+        assert_eq!(
+            cmd(&request("mousemove", r#""x":4,"y":-4"#), "insert", true),
+            (Some(IpcCommand::MoveMouse { x: 4, y: -4 }), Reply::Ok)
+        );
+        assert_eq!(cmd(&request("wheel", r#""amount":1"#), "insert", false).1, Reply::Err("injection disabled".into()));
+        // serde reports missing/wrongly typed fields as err replies.
+        assert!(matches!(cmd(&request("hwheel", ""), "insert", true).1, Reply::Err(_)));
+        assert!(matches!(cmd(&request("mousemove", r#""x":1"#), "insert", true).1, Reply::Err(_)));
+        assert!(matches!(cmd(&request("mousemove", r#""x":"a","y":2"#), "insert", true).1, Reply::Err(_)));
     }
 
     #[test]

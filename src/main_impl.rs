@@ -5,7 +5,7 @@ use crate::device::{
     choose_device_name, open_device, output_device, print_device_details, print_device_list, select_input_devices,
     InputDevice, InputDeviceInfo,
 };
-use crate::event::Event;
+use crate::event::{Event, RelativeEvent};
 use crate::event_handler::EventHandler;
 use crate::ipc_server::{InjectScope, IpcCommand, IpcServer, KeyPhases};
 use crate::main_controller::MainController;
@@ -16,6 +16,7 @@ use crate::timeout_manager::TimeoutManager;
 use anyhow::{anyhow, bail, Context};
 use clap::{CommandFactory, Parser, ValueEnum};
 use clap_complete::Shell;
+use evdev::RelativeAxisCode;
 use nix::sys::select::{select, FdSet};
 use nix::sys::timerfd::{ClockId, TimerFd, TimerFlags};
 use std::collections::HashMap;
@@ -559,6 +560,25 @@ fn execute_ipc_command(
             phases,
         } => apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl),
         IpcCommand::Sleep(duration) => dispatcher.on_action(crate::action::Action::Delay(duration), mainctrl),
+        IpcCommand::Wheel { horizontal, amount } => {
+            // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
+            // axis, and emitting an unregistered axis is silently dropped by
+            // the kernel. Fail loudly instead of replying `ok` for no effect.
+            anyhow::ensure!(config.enable_wheel, "wheel events are disabled (set `enable_wheel: true` to inject them)");
+            let code = if horizontal {
+                RelativeAxisCode::REL_HWHEEL.0
+            } else {
+                RelativeAxisCode::REL_WHEEL.0
+            };
+            dispatcher.on_action(crate::action::Action::RelativeEvent(RelativeEvent::new_with(code, amount)), mainctrl)
+        }
+        IpcCommand::MoveMouse { x, y } => dispatcher.on_action(
+            crate::action::Action::MouseMovementEventCollection(vec![
+                RelativeEvent::new_with(RelativeAxisCode::REL_X.0, x),
+                RelativeEvent::new_with(RelativeAxisCode::REL_Y.0, y),
+            ]),
+            mainctrl,
+        ),
     }
 }
 
