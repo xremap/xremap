@@ -43,4 +43,9 @@ mod platform;
 mod plugin;
 mod throttle_emit;
 mod timeout_manager;
+#[cfg(feature = "ipc-type")]
+mod typist;
+#[cfg(not(feature = "ipc-type"))]
+#[path = "typist_unavailable.rs"]
+mod typist;
 mod util;
