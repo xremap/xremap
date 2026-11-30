@@ -245,3 +245,78 @@ pub fn e2e_ipc_wheel_requires_enable_wheel() -> anyhow::Result<()> {
     assert_eq!("ok\n", ctrl.ipc_client(vec!["mousemove", "0", "0"])?);
     ctrl.kill()
 }
+
+#[test]
+#[cfg(feature = "ipc-type")]
+pub fn e2e_ipc_type_reports_clipboard_failure() -> anyhow::Result<()> {
+    // Failing clipboard helpers keep `type --method clipboard` deterministic
+    // without touching the real clipboard or typing into the session.
+    let helpers = std::env::temp_dir().join(format!("xremap-ipc-helpers-{}", fastrand::u64(..)));
+    std::fs::create_dir_all(&helpers)?;
+    for name in ["wl-copy", "xsel", "xclip"] {
+        let helper = helpers.join(name);
+        std::fs::write(&helper, "#!/bin/sh\nexit 1\n")?;
+        std::fs::set_permissions(&helper, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    }
+    let ctrl = XremapController::builder()
+        .ipc_inject(true)
+        .env_var("PATH", &helpers.to_string_lossy())
+        .config_with_ipc(&indoc! {"
+            keymap:
+                - remap:
+                    f12: { action: exit }
+            ",
+        })?
+        .build()?;
+
+    let failure = ctrl.ipc_client_failure(vec!["type", "--method", "clipboard", "hi"])?;
+    assert!(failure.starts_with("err failed to write clipboard: no working clipboard helper"), "{failure:?}");
+    // The daemon keeps serving after the command-local error.
+    assert_eq!("pong\n", ctrl.ipc_client(vec!["ping"])?);
+    std::fs::remove_dir_all(&helpers).ok();
+    ctrl.kill()
+}
+
+#[test]
+#[cfg(feature = "ipc-type")]
+pub fn e2e_ipc_type_rejects_bad_arguments() -> anyhow::Result<()> {
+    let ctrl = XremapController::builder()
+        .ipc_inject(true)
+        .config_with_ipc(&indoc! {"
+            keymap:
+                - remap:
+                    f12: { action: exit }
+            ",
+        })?
+        .build()?;
+
+    // Validation happens before any key is emitted.
+    assert_eq!(
+        "err unknown method (expected auto, layout, unicode or clipboard)\n",
+        ctrl.ipc_client_failure(vec!["type", "--method", "bogus", "hi"])?
+    );
+    assert_eq!("err type requires text\n", ctrl.ipc_client_failure(vec!["type", ""])?);
+    ctrl.kill()
+}
+
+#[test]
+#[cfg(not(feature = "ipc-type"))]
+pub fn e2e_ipc_type_requires_the_feature() -> anyhow::Result<()> {
+    // Without `ipc-type` the command family stays in the wire format but
+    // reports that this build cannot type.
+    let ctrl = XremapController::builder()
+        .ipc_inject(true)
+        .config_with_ipc(&indoc! {"
+            keymap:
+                - remap:
+                    f12: { action: exit }
+            ",
+        })?
+        .build()?;
+
+    assert_eq!(
+        "err type support is not compiled in (build with `--features ipc-type`)\n",
+        ctrl.ipc_client_failure(vec!["type", "hi"])?
+    );
+    ctrl.kill()
+}

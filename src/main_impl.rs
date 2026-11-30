@@ -474,8 +474,10 @@ fn select_readable<'a>(
 /// Runtime state of the IPC server.
 struct IpcState {
     server: IpcServer,
-    /// Enable the key/sleep injection command family.
+    /// Enable the injection command family.
     inject_enabled: bool,
+    /// Resolves text to key combos for the `type` command.
+    typist: crate::typist::Typist,
 }
 
 impl IpcState {
@@ -497,7 +499,12 @@ impl IpcState {
                     Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
                 }
                 let (command, mut reply) = match line {
-                    Ok(line) => crate::ipc_server::handle_command(&line, handler.current_mode(), self.inject_enabled),
+                    Ok(line) => crate::ipc_server::handle_command(
+                        &line,
+                        handler.current_mode(),
+                        self.inject_enabled,
+                        &mut self.typist,
+                    ),
                     Err(reason) => (None, crate::ipc_server::Reply::Err(reason)),
                 };
                 let mut next_action = None;
@@ -538,6 +545,7 @@ fn build_ipc(config: &Config) -> anyhow::Result<Option<IpcState>> {
     Ok(Some(IpcState {
         server,
         inject_enabled: ipc.inject,
+        typist: crate::typist::Typist::new(),
     }))
 }
 
@@ -559,6 +567,9 @@ fn execute_ipc_command(
             combos,
             phases,
         } => apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl),
+        IpcCommand::ClipboardPaste { text, paste, restore } => {
+            apply_clipboard_paste(&text, &paste, restore, dispatcher, mainctrl)
+        }
         IpcCommand::Sleep(duration) => dispatcher.on_action(crate::action::Action::Delay(duration), mainctrl),
         IpcCommand::Wheel { horizontal, amount } => {
             // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
@@ -603,9 +614,22 @@ fn apply_send_key(
     match scope {
         // Raw: no rule applies, emit straight through the output device.
         InjectScope::Raw => {
-            for combo in combos {
+            // Reuse `keypress_delay_ms`: Wayland compositors drop characters
+            // from microsecond-fast injected bursts (upstream xremap
+            // discussion #611), the same problem the option solves for keymap
+            // combos. It is executed as the usual Action::Delay.
+            let keypress_delay = Duration::from_millis(config.keypress_delay_ms);
+            let last = combos.len().saturating_sub(1);
+            for (index, combo) in combos.iter().enumerate() {
                 for action in combo.to_actions(down, up) {
                     if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
+                        return Ok(Some(main_action));
+                    }
+                }
+                if keypress_delay != Duration::ZERO && index != last {
+                    if let Some(main_action) =
+                        dispatcher.on_action(crate::action::Action::Delay(keypress_delay), mainctrl)?
+                    {
                         return Ok(Some(main_action));
                     }
                 }
@@ -638,6 +662,31 @@ fn apply_send_key(
             Ok(None)
         }
     }
+}
+
+/// Write text to the clipboard and send the paste keystroke. This is the only
+/// way to type arbitrary Unicode into applications that do not implement the
+/// `Ctrl+Shift+U` input convention.
+fn apply_clipboard_paste(
+    text: &str,
+    paste: &crate::ipc_server::Combo,
+    restore: bool,
+    dispatcher: &mut ActionDispatcher,
+    mainctrl: &mut MainController,
+) -> anyhow::Result<Option<MainAction>> {
+    // Save the previous clipboard first: writing the new text destroys it, and
+    // reading it back later would return the text we just wrote.
+    let previous = restore.then(crate::clipboard::read).flatten();
+    crate::clipboard::write(text).map_err(|err| anyhow!("failed to write clipboard: {err}"))?;
+    for action in paste.to_actions(true, true) {
+        if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
+            return Ok(Some(main_action));
+        }
+    }
+    if let Some(previous) = previous {
+        crate::clipboard::restore_later(previous, std::time::Duration::from_millis(500));
+    }
+    Ok(None)
 }
 
 fn handle_input_events(

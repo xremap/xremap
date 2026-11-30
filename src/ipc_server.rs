@@ -18,6 +18,7 @@ use crate::config::key_combo::{parse_modifier_alias, split_key_combo};
 use crate::config::ConfigFiletype;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, KeyValue};
+use crate::typist::{TextMethod, Typist};
 use evdev::KeyCode as Key;
 use std::rc::Rc;
 
@@ -46,12 +47,18 @@ use std::rc::Rc;
 //   {"command":"mousemove","x":4,"y":-4}
 //   {"command":"sleep","milliseconds":100}
 //       Pause command processing for 1..=5000 ms.
+//   {"command":"type","text":"hi","layout":"us","variant":"","method":"auto",
+//    "paste":"ctrl+v","restore":false}
+//       Type text through the layout (requires the `ipc-type` feature);
+//       `method` is auto/layout/unicode/clipboard (clipboard pastes via
+//       `paste`, restoring with `restore`).
 //
 // Replies: "ok\n", "MODE\n", "pong\n", "err REASON\n".
 
 pub const MAX_LINE_LEN: usize = 16384;
 const MAX_MODE_LEN: usize = 64;
 const MAX_COMBOS: usize = 16;
+const MAX_TYPE_CHARS: usize = 4096;
 const MAX_SLEEP_MS: u64 = 5000;
 const MAX_CONNECTIONS: usize = 64;
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(500);
@@ -198,6 +205,13 @@ pub enum IpcCommand {
         x: i32,
         y: i32,
     },
+    /// Put text on the clipboard and send a paste keystroke.
+    ClipboardPaste {
+        text: String,
+        paste: Combo,
+        /// Restore the previous clipboard contents afterwards.
+        restore: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -252,7 +266,12 @@ fn injection_disabled() -> (Option<IpcCommand>, Reply) {
 
 /// Pure command handling, testable without a socket.
 /// Returns the command to apply in the main loop (if any) and the reply.
-pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (Option<IpcCommand>, Reply) {
+pub fn handle_command(
+    line: &str,
+    current_mode: &str,
+    inject_enabled: bool,
+    typist: &mut Typist,
+) -> (Option<IpcCommand>, Reply) {
     let request: ClientCommand = match serde_json::from_str(line) {
         Ok(request) => request,
         Err(err) => return (None, Reply::Err(describe_parse_error(err))),
@@ -341,6 +360,23 @@ pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (
             }
             (Some(IpcCommand::MoveMouse { x, y }), Reply::Ok)
         }
+        ClientCommand::Type {
+            text,
+            layout,
+            variant,
+            method,
+            paste,
+            restore,
+            stdin: _,
+        } => {
+            if !inject_enabled {
+                return injection_disabled();
+            }
+            match parse_type_request(text, layout, variant, method, paste, restore, typist) {
+                Ok(command) => (Some(command), Reply::Ok),
+                Err(reason) => (None, Reply::Err(reason)),
+            }
+        }
     }
 }
 
@@ -390,6 +426,63 @@ fn parse_click_request(buttons: &[String]) -> Result<IpcCommand, String> {
         };
         combos.push(Combo { modifiers: vec![], key });
     }
+    Ok(IpcCommand::SendKey {
+        scope: InjectScope::Raw,
+        device: None,
+        combos,
+        phases: KeyPhases::Tap,
+    })
+}
+
+/// `type` — resolve text to combos with the typist, or build a clipboard
+/// paste. All fields arrive validated by serde; the domain checks live here.
+fn parse_type_request(
+    text: Vec<String>,
+    layout: Option<String>,
+    variant: Option<String>,
+    method: Option<String>,
+    paste: Option<String>,
+    restore: bool,
+    typist: &mut Typist,
+) -> Result<IpcCommand, String> {
+    if !crate::typist::AVAILABLE {
+        return Err("type support is not compiled in (build with `--features ipc-type`)".to_string());
+    }
+    let text = text.join(" ");
+    if text.is_empty() {
+        return Err("type requires text".to_string());
+    }
+    if text.chars().count() > MAX_TYPE_CHARS {
+        return Err(format!("text too long (max {MAX_TYPE_CHARS} characters)"));
+    }
+    let method = match method.as_deref().map(TextMethod::parse) {
+        None => TextMethod::Auto,
+        Some(None) => {
+            return Err("unknown method (expected auto, layout, unicode or clipboard)".to_string());
+        }
+        Some(Some(method)) => method,
+    };
+    if method == TextMethod::Clipboard {
+        // Typing arbitrary Unicode needs the clipboard, and the paste
+        // keystroke differs per application (Ctrl+V, Ctrl+Shift+V, C-y).
+        let paste = match paste.as_deref() {
+            None => Combo {
+                modifiers: vec![Key::KEY_LEFTCTRL],
+                key: Key::KEY_V,
+            },
+            Some(combo) => Combo::parse(combo).map_err(|err| format!("invalid paste combo: {err}"))?,
+        };
+        return Ok(IpcCommand::ClipboardPaste { text, paste, restore });
+    }
+    let combos: Vec<Combo> = typist
+        .chords(layout.as_deref(), variant.as_deref(), method, &text)
+        .map_err(|err| err.to_string())?
+        .into_iter()
+        .map(|combo| Combo {
+            modifiers: combo.modifiers,
+            key: combo.key,
+        })
+        .collect();
     Ok(IpcCommand::SendKey {
         scope: InjectScope::Raw,
         device: None,
@@ -660,7 +753,7 @@ mod tests {
     use super::*;
 
     fn cmd(line: &str, mode: &str, inject: bool) -> (Option<IpcCommand>, Reply) {
-        handle_command(line, mode, inject)
+        handle_command(line, mode, inject, &mut Typist::new())
     }
 
     /// Build a one-line JSON request.
@@ -806,7 +899,7 @@ mod tests {
         // Line/column positions are stripped; the reason stays on one line.
         assert_eq!(
             cmd(r#"{"command":"explode"}"#, "insert", false).1,
-            Reply::Err("unknown variant `explode`, expected one of `ping`, `get-mode`, `set-mode`, `key`, `keydown`, `keyup`, `sleep`, `click`, `wheel`, `hwheel`, `mousemove`".into())
+            Reply::Err("unknown variant `explode`, expected one of `ping`, `get-mode`, `set-mode`, `key`, `keydown`, `keyup`, `sleep`, `click`, `wheel`, `hwheel`, `mousemove`, `type`".into())
         );
     }
 
@@ -1218,5 +1311,219 @@ mod tests {
         drop(server);
         assert!(!path.exists(), "socket file should be removed on drop");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_requires_injection_enabled() {
+        assert_eq!(
+            cmd(&request("type", r#""text":"hello""#), "insert", false).1,
+            Reply::Err("injection disabled".into())
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_requires_text() {
+        assert_eq!(cmd(&request("type", r#""text":"""#), "insert", true).1, Reply::Err("type requires text".into()));
+        assert!(
+            matches!(cmd("{\"command\":\"type\"}", "insert", true).1, Reply::Err(_)),
+            "missing text is a parse error"
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_rejects_long_text() {
+        let text = "a".repeat(MAX_TYPE_CHARS + 1);
+        assert_eq!(
+            cmd(&request("type", &format!(r#""text":"{text}""#)), "insert", true).1,
+            Reply::Err(format!("text too long (max {MAX_TYPE_CHARS} characters)"))
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_builds_raw_combos() {
+        if !crate::typist::available() {
+            return;
+        }
+        let (command, reply) = cmd(&request("type", r#""text":"aA","layout":"us""#), "insert", true);
+        assert_eq!(reply, Reply::Ok);
+        match command.unwrap() {
+            IpcCommand::SendKey {
+                scope,
+                device,
+                combos,
+                phases,
+            } => {
+                assert_eq!(scope, InjectScope::Raw);
+                assert_eq!(device, None);
+                assert_eq!(phases, KeyPhases::Tap);
+                assert_eq!(combos.len(), 2);
+                assert_eq!(combos[0].key, Key::KEY_A);
+                assert!(combos[0].modifiers.is_empty());
+                assert_eq!(combos[1].key, Key::KEY_A);
+                assert_eq!(combos[1].modifiers, vec![Key::KEY_LEFTSHIFT]);
+            }
+            other => panic!("expected SendKey, got {other:?}"),
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_reports_unsupported_character_with_layout_method() {
+        if !crate::typist::available() {
+            return;
+        }
+        let (command, reply) =
+            cmd(&request("type", r#""text":"hej中","layout":"us","method":"layout""#), "insert", true);
+        assert!(command.is_none());
+        let Reply::Err(reason) = reply else {
+            panic!("expected err")
+        };
+        assert!(reason.contains("not available on layout"), "{reason}");
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_falls_back_to_unicode_by_default() {
+        if !crate::typist::available() {
+            return;
+        }
+        // 中 = U+4E2D → Ctrl+Shift+U 4 e 2 d Enter
+        let (command, reply) = cmd(&request("type", r#""text":"中","layout":"us""#), "insert", true);
+        assert_eq!(reply, Reply::Ok);
+        let IpcCommand::SendKey { combos, .. } = command.unwrap() else {
+            panic!()
+        };
+        assert_eq!(combos.len(), 6);
+        assert_eq!(combos[0].modifiers, vec![Key::KEY_LEFTCTRL, Key::KEY_LEFTSHIFT]);
+        assert_eq!(combos[0].key, Key::KEY_U);
+        assert_eq!(combos[1].key, Key::KEY_4);
+        assert_eq!(combos[5].key, Key::KEY_ENTER);
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_method_option() {
+        assert_eq!(
+            cmd(&request("type", r#""text":"x","method":"bogus""#), "insert", true).1,
+            Reply::Err("unknown method (expected auto, layout, unicode or clipboard)".into())
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_clipboard_method_builds_a_paste() {
+        let (command, reply) = cmd(&request("type", r#""text":"中文","method":"clipboard""#), "insert", true);
+        assert_eq!(reply, Reply::Ok);
+        let IpcCommand::ClipboardPaste { text, paste, restore } = command.unwrap() else {
+            panic!()
+        };
+        assert_eq!(text, "中文");
+        assert_eq!(paste.key, Key::KEY_V);
+        assert_eq!(paste.modifiers, vec![Key::KEY_LEFTCTRL]);
+        assert!(!restore, "clipboard restore is opt-in");
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_clipboard_paste_combo_is_configurable() {
+        // Terminals need Ctrl+Shift+V, Emacs Ctrl+Y.
+        let (command, _) =
+            cmd(&request("type", r#""text":"hi","method":"clipboard","paste":"ctrl+shift+v""#), "insert", true);
+        let IpcCommand::ClipboardPaste { paste, .. } = command.unwrap() else {
+            panic!()
+        };
+        assert_eq!(paste.key, Key::KEY_V);
+        assert_eq!(paste.modifiers, vec![Key::KEY_LEFTCTRL, Key::KEY_LEFTSHIFT]);
+
+        let (command, _) =
+            cmd(&request("type", r#""text":"hi","method":"clipboard","paste":"ctrl+y""#), "insert", true);
+        let IpcCommand::ClipboardPaste { paste, .. } = command.unwrap() else {
+            panic!()
+        };
+        assert_eq!(paste.key, Key::KEY_Y);
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_clipboard_restore_flag() {
+        let (command, _) = cmd(&request("type", r#""text":"hi","method":"clipboard","restore":true"#), "insert", true);
+        let IpcCommand::ClipboardPaste { text, restore, .. } = command.unwrap() else {
+            panic!()
+        };
+        assert_eq!(text, "hi");
+        assert!(restore);
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_clipboard_rejects_bad_paste_combo() {
+        let reply = cmd(&request("type", r#""text":"hi","method":"clipboard","paste":"nope+hi""#), "insert", true).1;
+        assert!(matches!(reply, Reply::Err(_)), "{reply:?}");
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_keeps_whitespace_verbatim() {
+        if !crate::typist::available() {
+            return;
+        }
+        // JSON carries the text verbatim, including leading and trailing
+        // spaces, without a separator word to consume.
+        let (command, _) = cmd(&request("type", r#""text":" a b ","layout":"us""#), "insert", true);
+        let IpcCommand::SendKey { combos, .. } = command.unwrap() else {
+            panic!()
+        };
+        // ' ' + 'a' + ' ' + 'b' + ' '
+        assert_eq!(combos.len(), 5);
+        assert_eq!(combos[0].key, Key::KEY_SPACE);
+        assert_eq!(combos[4].key, Key::KEY_SPACE);
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn long_type_text_fits_the_line_cap() {
+        if !crate::typist::available() {
+            return;
+        }
+        let text = "a".repeat(MAX_TYPE_CHARS);
+        let line = request("type", &format!(r#""text":"{text}","layout":"us""#));
+        assert!(line.len() <= MAX_LINE_LEN, "a maximal command must fit the line cap");
+        let (command, reply) = cmd(&line, "insert", true);
+        assert_eq!(reply, Reply::Ok);
+        let IpcCommand::SendKey { combos, .. } = command.unwrap() else {
+            panic!()
+        };
+        assert_eq!(combos.len(), MAX_TYPE_CHARS);
+    }
+
+    #[test]
+    #[cfg(feature = "ipc-type")]
+    fn type_carries_newlines_and_unicode_verbatim() {
+        if !crate::typist::available() {
+            return;
+        }
+        // JSON escaping carries newlines without any protocol-level escape.
+        let line = serde_json::json!({"command": "type", "text": "a\nb", "layout": "us"}).to_string();
+        let (command, reply) = cmd(&line, "insert", true);
+        assert_eq!(reply, Reply::Ok);
+        let IpcCommand::SendKey { combos, .. } = command.unwrap() else {
+            panic!()
+        };
+        assert_eq!(combos.len(), 3);
+        assert_eq!(combos[0].key, Key::KEY_A);
+        assert_eq!(combos[1].key, Key::KEY_ENTER);
+        assert_eq!(combos[2].key, Key::KEY_B);
+    }
+
+    #[test]
+    #[cfg(not(feature = "ipc-type"))]
+    fn type_is_reported_as_not_compiled_in() {
+        assert_eq!(
+            cmd(&request("type", r#""text":"hi""#), "insert", true).1,
+            Reply::Err("type support is not compiled in (build with `--features ipc-type`)".into())
+        );
     }
 }
