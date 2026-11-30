@@ -19,7 +19,7 @@ ipc:                    # omit the whole section to disable IPC entirely
 | Option | Default | Meaning |
 |---|---|---|
 | `socket` | (none — IPC off) | `true` for the default path, or an explicit path. `false` explicitly disables. |
-| `inject` | `false` | Enables the injection command family: `key`, `keydown`, `keyup`, `click`, `wheel`, `hwheel`, `mousemove` and `sleep`. |
+| `inject` | `false` | Enables the injection command family: `key`, `keydown`, `keyup`, `click`, `wheel`, `hwheel`, `mousemove`, `sleep` and `type`. |
 
 The default socket path falls back to `$TMPDIR/xremap-<uid>.sock` when
 `$XDG_RUNTIME_DIR` is unset.
@@ -86,6 +86,34 @@ reply `ok\n` on success and `err REASON\n` on failure.
 - `sleep` — pause command processing for 1–5000 ms:
   `{"command":"sleep","milliseconds":100}`. This blocks xremap's event loop,
   so it is meant for short sequencing pauses.
+
+- `type` — type text through the keyboard layout:
+
+  ```
+  {"command":"type","text":"hi\n中","layout":"us","variant":"","method":"auto",
+   "paste":"ctrl+v","restore":false}
+  ```
+
+  Requires a binary built with the **`ipc-type` feature** (the official
+  binaries include it). libxkbcommon is linked at build time, so there is no
+  runtime library requirement; the system keymap data (`xkeyboard-config`) is
+  needed when the command is used.
+
+  `text` is the rest of the command line, or `--stdin` reads it from standard
+  input (CRLF normalises to LF). `layout`/`variant` select the XKB layout
+  (default: `$XKB_DEFAULT_LAYOUT`, then `us`). `method` is `auto` (layout,
+  falling back to the `Ctrl+Shift+U` Unicode input for characters the layout
+  cannot produce), `layout` (error instead of fallback), `unicode` (always the
+  `Ctrl+Shift+U` sequence) or `clipboard` (write to the clipboard and send
+  the `paste` combo, default `ctrl+v`; `restore: true` restores the previous
+  clipboard contents). Text is JSON, so newlines and any Unicode travel
+  without protocol-level escaping. Between combos, injected keys are paced by
+  the existing [`keypress_delay_ms`](reference_config_options.md#keypress_delay_ms)
+  (sent as the usual `Action::Delay`), which also fixes Wayland compositors
+  dropping characters from microsecond-fast injected bursts.
+
+  A `Ctrl+Shift+U` sequence is implemented by GTK, Qt, Chromium and Electron;
+  other toolkits need `method: "clipboard"`.
 
 Commands on a connection execute in order, and each reply follows execution.
 Execution failures return `err` without terminating the daemon; later commands
