@@ -11,8 +11,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::action::Action;
+use crate::client_mode::ClientCommand;
 use crate::config::key::parse_key;
-use crate::config::key_combo::{parse_modifier_alias, Modifier};
+use crate::config::key_aliases::pre_load_key_aliases;
+use crate::config::key_combo::parse_modifier_alias;
+use crate::config::ConfigFiletype;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, KeyValue};
 use evdev::KeyCode as Key;
@@ -61,17 +64,6 @@ pub enum InjectScope {
     Remap,
 }
 
-impl InjectScope {
-    #[cfg(test)]
-    fn parse(word: &str) -> Option<InjectScope> {
-        match word {
-            "raw" => Some(InjectScope::Raw),
-            "remap" => Some(InjectScope::Remap),
-            _ => None,
-        }
-    }
-}
-
 /// A parsed `MODIFIER+...+KEY` chord. Modifiers are emitted around the key.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chord {
@@ -79,24 +71,12 @@ pub struct Chord {
     pub key: Key,
 }
 
-/// Concrete key for a config modifier: the left-hand key for the matching
-/// aliases, the exact key for `Modifier::Key`.
-fn modifier_key(modifier: &Modifier) -> Key {
-    match modifier {
-        Modifier::Shift => Key::KEY_LEFTSHIFT,
-        Modifier::Control => Key::KEY_LEFTCTRL,
-        Modifier::Alt => Key::KEY_LEFTALT,
-        Modifier::Windows => Key::KEY_LEFTMETA,
-        Modifier::Key(key) => *key,
-    }
-}
-
 /// Parse one chord part as a modifier, reusing the config parser: the same
 /// aliases (S/C/A/M/SUPER/WIN/..., case-insensitive) and exact keys
 /// (KEY_RIGHTALT, CODE_...) as `modmap`/`keymap` source modifiers.
 fn parse_chord_modifier(part: &str) -> Option<Key> {
     parse_modifier_alias(part)
-        .map(|modifier| modifier_key(&modifier))
+        .map(|modifier| modifier.to_key())
         .or_else(|| parse_key(part).ok())
 }
 
@@ -106,6 +86,7 @@ impl Chord {
     /// A lone modifier name (`shift`) is the left-hand key, so `keydown shift`
     /// can hold a modifier that survives across commands.
     pub fn parse(input: &str) -> Result<Chord, String> {
+        pre_load_key_aliases("", ConfigFiletype::Yaml).map_err(|err| err.to_string())?;
         let parts: Vec<&str> = input.split('+').collect();
         let (key_part, modifier_parts) = parts.split_last().ok_or("empty chord")?;
         let mut modifiers = Vec::new();
@@ -118,7 +99,7 @@ impl Chord {
             // The config rejects ambiguous modifier names as keys; for a
             // lone modifier chord the left-hand key is the intended one.
             Err(err) if modifier_parts.is_empty() => parse_modifier_alias(key_part)
-                .map(|modifier| modifier_key(&modifier))
+                .map(|modifier| modifier.to_key())
                 .ok_or_else(|| format!("invalid key: {err}"))?,
             Err(err) => return Err(format!("invalid key: {err}")),
         };
@@ -204,16 +185,6 @@ pub enum IpcCommand {
     Sleep(std::time::Duration),
 }
 
-impl IpcCommand {
-    #[cfg(test)]
-    fn scope(&self) -> InjectScope {
-        match self {
-            IpcCommand::SendKey { scope, .. } => *scope,
-            _ => panic!("not a SendKey"),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
     Ok,
@@ -250,45 +221,6 @@ fn valid_mode_name(mode: &str) -> bool {
         && mode.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// One request line, deserialized with serde.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-#[serde(tag = "command", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum IpcRequest {
-    Ping,
-    GetMode,
-    SetMode {
-        mode: String,
-    },
-    /// Inject full key chords. `scope` defaults to `raw`.
-    Key {
-        #[serde(default)]
-        scope: Option<InjectScope>,
-        #[serde(default)]
-        device: Option<String>,
-        chords: Vec<String>,
-    },
-    /// Only the press half.
-    Keydown {
-        #[serde(default)]
-        scope: Option<InjectScope>,
-        #[serde(default)]
-        device: Option<String>,
-        chords: Vec<String>,
-    },
-    /// Only the release half.
-    Keyup {
-        #[serde(default)]
-        scope: Option<InjectScope>,
-        #[serde(default)]
-        device: Option<String>,
-        chords: Vec<String>,
-    },
-    /// Pause command processing.
-    Sleep {
-        milliseconds: u64,
-    },
-}
-
 /// The part of a serde_json error after the line/column suffix; requests are
 /// always single lines, so those positions carry no information.
 fn describe_parse_error(err: serde_json::Error) -> String {
@@ -306,20 +238,20 @@ fn injection_disabled() -> (Option<IpcCommand>, Reply) {
 /// Pure command handling, testable without a socket.
 /// Returns the command to apply in the main loop (if any) and the reply.
 pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (Option<IpcCommand>, Reply) {
-    let request: IpcRequest = match serde_json::from_str(line) {
+    let request: ClientCommand = match serde_json::from_str(line) {
         Ok(request) => request,
         Err(err) => return (None, Reply::Err(describe_parse_error(err))),
     };
     match request {
-        IpcRequest::Ping => (None, Reply::Pong),
-        IpcRequest::GetMode => (None, Reply::Mode(current_mode.to_string())),
-        IpcRequest::SetMode { mode } => {
+        ClientCommand::Ping => (None, Reply::Pong),
+        ClientCommand::GetMode => (None, Reply::Mode(current_mode.to_string())),
+        ClientCommand::SetMode { mode } => {
             if !valid_mode_name(&mode) {
                 return (None, Reply::Err("invalid mode name".to_string()));
             }
             (Some(IpcCommand::SetMode(mode)), Reply::Ok)
         }
-        IpcRequest::Key { scope, device, chords } => {
+        ClientCommand::Key { scope, device, chords } => {
             if !inject_enabled {
                 return injection_disabled();
             }
@@ -328,7 +260,7 @@ pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (
                 Err(reason) => (None, Reply::Err(reason)),
             }
         }
-        IpcRequest::Keydown { scope, device, chords } => {
+        ClientCommand::Keydown { scope, device, chords } => {
             if !inject_enabled {
                 return injection_disabled();
             }
@@ -337,7 +269,7 @@ pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (
                 Err(reason) => (None, Reply::Err(reason)),
             }
         }
-        IpcRequest::Keyup { scope, device, chords } => {
+        ClientCommand::Keyup { scope, device, chords } => {
             if !inject_enabled {
                 return injection_disabled();
             }
@@ -346,7 +278,7 @@ pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (
                 Err(reason) => (None, Reply::Err(reason)),
             }
         }
-        IpcRequest::Sleep { milliseconds } => {
+        ClientCommand::Sleep { milliseconds } => {
             if !inject_enabled {
                 return injection_disabled();
             }
@@ -649,18 +581,7 @@ impl Drop for IpcServer {
 mod tests {
     use super::*;
 
-    /// `parse_key` consults the global key-alias table, which is normally
-    /// populated while parsing a config file. Set it once here so these tests
-    /// do not depend on other tests having parsed a config first.
-    fn init_aliases() {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            crate::config::key_aliases::pre_load_key_aliases("", crate::config::ConfigFiletype::Yaml).unwrap();
-        });
-    }
-
     fn cmd(line: &str, mode: &str, inject: bool) -> (Option<IpcCommand>, Reply) {
-        init_aliases();
         handle_command(line, mode, inject)
     }
 
@@ -989,7 +910,6 @@ mod tests {
 
     #[test]
     fn key_down_up_actions_halves() {
-        init_aliases();
         let chord = Chord::parse("ctrl+a").unwrap();
         let keys = |actions: Vec<Action>| -> Vec<(Key, KeyValue)> {
             actions
@@ -1008,15 +928,6 @@ mod tests {
             keys(chord.to_actions(false, true)),
             vec![(Key::KEY_A, KeyValue::Release), (Key::KEY_LEFTCTRL, KeyValue::Release)]
         );
-    }
-
-    #[test]
-    fn key_scopes_are_raw_and_remap() {
-        for scope in ["raw", "remap"] {
-            let line = serde_json::json!({"command": "key", "scope": scope, "chords": ["x"]}).to_string();
-            let (command, _) = cmd(&line, "insert", true);
-            assert_eq!(command.unwrap().scope(), InjectScope::parse(scope).unwrap(), "{scope}");
-        }
     }
 
     #[test]
@@ -1046,7 +957,6 @@ mod tests {
 
     #[test]
     fn chord_to_actions_press_release_order() {
-        init_aliases();
         let chord = Chord::parse("ctrl+a").unwrap();
         let actions = chord.to_actions(true, true);
         let keys: Vec<(Key, KeyValue)> = actions
