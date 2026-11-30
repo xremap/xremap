@@ -14,7 +14,7 @@ use crate::action::Action;
 use crate::client_mode::ClientCommand;
 use crate::config::key::parse_key;
 use crate::config::key_aliases::pre_load_key_aliases;
-use crate::config::key_combo::parse_modifier_alias;
+use crate::config::key_combo::{parse_modifier_alias, split_key_combo};
 use crate::config::ConfigFiletype;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, KeyValue};
@@ -37,7 +37,8 @@ use std::rc::Rc;
 //       scope: raw (default) emits straight to the app; remap feeds the combos
 //       through the normal remapping pipeline (experimental_map, modmap and
 //       keymap), exactly like a physical key.
-//       A combo is `MODIFIER+...+KEY` with an optional `*N` repeat suffix.
+//       A combo is `MODIFIER+...+KEY` (or `MODIFIER-...-KEY`) with an
+//       optional `*N` repeat suffix.
 //   {"command":"keydown","combos":["shift"]} / {"command":"keyup",...}
 //       Only the press / only the release half.
 //   {"command":"sleep","milliseconds":100}
@@ -81,13 +82,14 @@ fn parse_combo_modifier(part: &str) -> Option<Key> {
 }
 
 impl Combo {
-    /// `ctrl+shift+a` → modifiers [LCTRL, LSHIFT], key A. Key names go through
+    /// `ctrl+shift+a` → modifiers [LCTRL, LSHIFT], key A. The config `-`
+    /// separator is accepted too (`ctrl-shift-a`). Key names go through
     /// the same `parse_key` used by the config (F13, KEY_F13, CODE_191, ...).
     /// A lone modifier name (`shift`) is the left-hand key, so `keydown shift`
     /// can hold a modifier that survives across commands.
     pub fn parse(input: &str) -> Result<Combo, String> {
         pre_load_key_aliases("", ConfigFiletype::Yaml).map_err(|err| err.to_string())?;
-        let parts: Vec<&str> = input.split('+').collect();
+        let parts: Vec<&str> = split_key_combo(input);
         let (key_part, modifier_parts) = parts.split_last().ok_or("empty combo")?;
         let mut modifiers = Vec::new();
         for part in modifier_parts {
@@ -953,6 +955,16 @@ mod tests {
         // Exact keys work too, and a lone alias is the left-hand key.
         assert_eq!(Combo::parse("KEY_RIGHTALT+x").unwrap().modifiers, vec![Key::KEY_RIGHTALT]);
         assert_eq!(Combo::parse("shift").unwrap().key, Key::KEY_LEFTSHIFT);
+    }
+
+    #[test]
+    fn combo_accepts_config_dash_separator() {
+        // The config `-` separator is accepted too, so IPC and config files
+        // share the same combo notation.
+        let combo = Combo::parse("ctrl-shift-a").unwrap();
+        assert_eq!(combo.modifiers, vec![Key::KEY_LEFTCTRL, Key::KEY_LEFTSHIFT]);
+        assert_eq!(combo.key, Key::KEY_A);
+        assert_eq!(Combo::parse("super-f13").unwrap().modifiers, vec![Key::KEY_LEFTMETA]);
     }
 
     #[test]

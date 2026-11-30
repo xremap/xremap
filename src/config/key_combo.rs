@@ -60,8 +60,16 @@ impl<'de> Deserialize<'de> for ParseCombo {
     }
 }
 
+/// Split a key-combo string on `+` or `-`. Both are accepted as separators:
+/// config files traditionally use `-` (e.g. `ctrl-a`), the IPC uses `+`
+/// (e.g. `ctrl+a`). Key names contain neither character, so the two
+/// separators are unambiguous.
+pub fn split_key_combo(input: &str) -> Vec<&str> {
+    input.split(|c| c == '+' || c == '-').collect()
+}
+
 pub fn parse_key_combo(input: &str) -> Result<ParseCombo, Box<dyn Error>> {
-    let keys: Vec<&str> = input.split('-').collect();
+    let keys: Vec<&str> = split_key_combo(input);
     if let Some((key, modifier_keys)) = keys.split_last() {
         let mut modifiers = vec![];
         for modifier_key in modifier_keys.iter() {

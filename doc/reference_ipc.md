@@ -52,7 +52,8 @@ reply `ok\n` on success and `err REASON\n` on failure.
   {"command":"key","scope":"raw","device":"my-kbd","combos":["ctrl+a","Down*3"]}
   ```
 
-  A combo is `MODIFIER+...+KEY` using the config key names (`ctrl`, `shift`,
+  A combo is `MODIFIER+...+KEY` (the config `-` separator also works, e.g.
+  `ctrl-a`) using the config key names (`ctrl`, `shift`,
   `alt`, `super`, then e.g. `f13`, `KEY_F13`, `CODE_183`), with an
   optional `*N` repeat suffix (1–16 per command). A lone modifier combo
   (`shift`) means the left-hand key. `keydown` emits only the press half and
