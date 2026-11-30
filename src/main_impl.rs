@@ -555,9 +555,9 @@ fn execute_ipc_command(
         IpcCommand::SendKey {
             scope,
             device,
-            chords,
+            combos,
             phases,
-        } => apply_send_key(scope, &device, &chords, phases, handler, dispatcher, config, mainctrl),
+        } => apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl),
         IpcCommand::Sleep(duration) => dispatcher.on_action(crate::action::Action::Delay(duration), mainctrl),
     }
 }
@@ -568,7 +568,7 @@ const IPC_DEFAULT_DEVICE: &str = "xremap-ipc";
 fn apply_send_key(
     scope: InjectScope,
     device: &Option<String>,
-    chords: &[crate::ipc_server::Chord],
+    combos: &[crate::ipc_server::Combo],
     phases: KeyPhases,
     handler: &mut EventHandler,
     dispatcher: &mut ActionDispatcher,
@@ -583,8 +583,8 @@ fn apply_send_key(
     match scope {
         // Raw: no rule applies, emit straight through the output device.
         InjectScope::Raw => {
-            for chord in chords {
-                for action in chord.to_actions(down, up) {
+            for combo in combos {
+                for action in combo.to_actions(down, up) {
                     if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
                         return Ok(Some(main_action));
                     }
@@ -604,8 +604,8 @@ fn apply_send_key(
                 vendor: 0,
             });
             let mut events = Vec::new();
-            for chord in chords {
-                events.extend(chord.to_events(device_info.clone(), down, up));
+            for combo in combos {
+                events.extend(combo.to_events(device_info.clone(), down, up));
             }
             let actions = handler
                 .on_events(events, config, &mut mainctrl.wmclient, &mainctrl.timeout_manager)

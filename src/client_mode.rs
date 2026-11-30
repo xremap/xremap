@@ -19,7 +19,7 @@ pub enum ClientCommand {
         /// Mode name to switch to.
         mode: String,
     },
-    /// Inject key chords, each a press and a release. Requires `ipc.inject`.
+    /// Inject key combos, each a press and a release. Requires `ipc.inject`.
     Key {
         /// Simulated source device name (matches `device:` keymap conditions).
         #[arg(long)]
@@ -28,11 +28,11 @@ pub enum ClientCommand {
         #[arg(long)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scope: Option<crate::ipc_server::InjectScope>,
-        /// Chords like `ctrl+a`, `f13` or `Down*3` (repeat suffix).
+        /// Combos like `ctrl+a`, `f13` or `Down*3` (repeat suffix).
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
-        chords: Vec<String>,
+        combos: Vec<String>,
     },
-    /// Press and hold the given chords. Requires `ipc.inject`.
+    /// Press and hold the given combos. Requires `ipc.inject`.
     Keydown {
         /// Simulated source device name (matches `device:` keymap conditions).
         #[arg(long)]
@@ -41,11 +41,11 @@ pub enum ClientCommand {
         #[arg(long)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scope: Option<crate::ipc_server::InjectScope>,
-        /// Chords like `ctrl+a`, `f13` or `Down*3` (repeat suffix).
+        /// Combos like `ctrl+a`, `f13` or `Down*3` (repeat suffix).
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
-        chords: Vec<String>,
+        combos: Vec<String>,
     },
-    /// Release the given chords. Requires `ipc.inject`.
+    /// Release the given combos. Requires `ipc.inject`.
     Keyup {
         /// Simulated source device name (matches `device:` keymap conditions).
         #[arg(long)]
@@ -54,9 +54,9 @@ pub enum ClientCommand {
         #[arg(long)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scope: Option<crate::ipc_server::InjectScope>,
-        /// Chords like `ctrl+a`, `f13` or `Down*3` (repeat suffix).
+        /// Combos like `ctrl+a`, `f13` or `Down*3` (repeat suffix).
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
-        chords: Vec<String>,
+        combos: Vec<String>,
     },
     /// Pause command processing (1-5000 ms). Blocks xremap's event loop. Requires `ipc.inject`.
     Sleep {
@@ -116,19 +116,19 @@ mod tests {
             serde_json::to_string(&ClientCommand::Key {
                 device: None,
                 scope: None,
-                chords: vec!["ctrl+a".to_string(), "Down*3".to_string()]
+                combos: vec!["ctrl+a".to_string(), "Down*3".to_string()]
             })
             .unwrap(),
-            r#"{"command":"key","chords":["ctrl+a","Down*3"]}"#
+            r#"{"command":"key","combos":["ctrl+a","Down*3"]}"#
         );
         assert_eq!(
             serde_json::to_string(&ClientCommand::Key {
                 device: Some("my-kbd".to_string()),
                 scope: Some(crate::ipc_server::InjectScope::Remap),
-                chords: vec!["f13".to_string()]
+                combos: vec!["f13".to_string()]
             })
             .unwrap(),
-            r#"{"command":"key","device":"my-kbd","scope":"remap","chords":["f13"]}"#
+            r#"{"command":"key","device":"my-kbd","scope":"remap","combos":["f13"]}"#
         );
         assert_eq!(
             serde_json::to_string(&ClientCommand::Sleep { milliseconds: 100 }).unwrap(),
