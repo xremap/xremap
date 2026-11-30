@@ -33,12 +33,12 @@ use std::rc::Rc;
 //   {"command":"ping"}                   Liveness check.
 //
 //   Injection (gated behind `ipc.inject: true`):
-//   {"command":"key","scope":"raw","device":"my-kbd","chords":["ctrl+a","Down*3"]}
-//       scope: raw (default) emits straight to the app; remap feeds the chords
+//   {"command":"key","scope":"raw","device":"my-kbd","combos":["ctrl+a","Down*3"]}
+//       scope: raw (default) emits straight to the app; remap feeds the combos
 //       through the normal remapping pipeline (experimental_map, modmap and
 //       keymap), exactly like a physical key.
-//       A chord is `MODIFIER+...+KEY` with an optional `*N` repeat suffix.
-//   {"command":"keydown","chords":["shift"]} / {"command":"keyup",...}
+//       A combo is `MODIFIER+...+KEY` with an optional `*N` repeat suffix.
+//   {"command":"keydown","combos":["shift"]} / {"command":"keyup",...}
 //       Only the press / only the release half.
 //   {"command":"sleep","milliseconds":100}
 //       Pause command processing for 1..=5000 ms.
@@ -47,7 +47,7 @@ use std::rc::Rc;
 
 pub const MAX_LINE_LEN: usize = 16384;
 const MAX_MODE_LEN: usize = 64;
-const MAX_CHORDS: usize = 16;
+const MAX_COMBOS: usize = 16;
 const MAX_SLEEP_MS: u64 = 5000;
 const MAX_CONNECTIONS: usize = 64;
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(500);
@@ -64,62 +64,62 @@ pub enum InjectScope {
     Remap,
 }
 
-/// A parsed `MODIFIER+...+KEY` chord. Modifiers are emitted around the key.
+/// A parsed `MODIFIER+...+KEY` combo. Modifiers are emitted around the key.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Chord {
+pub struct Combo {
     pub modifiers: Vec<Key>,
     pub key: Key,
 }
 
-/// Parse one chord part as a modifier, reusing the config parser: the same
+/// Parse one combo part as a modifier, reusing the config parser: the same
 /// aliases (S/C/A/M/SUPER/WIN/..., case-insensitive) and exact keys
 /// (KEY_RIGHTALT, CODE_...) as `modmap`/`keymap` source modifiers.
-fn parse_chord_modifier(part: &str) -> Option<Key> {
+fn parse_combo_modifier(part: &str) -> Option<Key> {
     parse_modifier_alias(part)
         .map(|modifier| modifier.to_key())
         .or_else(|| parse_key(part).ok())
 }
 
-impl Chord {
+impl Combo {
     /// `ctrl+shift+a` → modifiers [LCTRL, LSHIFT], key A. Key names go through
     /// the same `parse_key` used by the config (F13, KEY_F13, CODE_191, ...).
     /// A lone modifier name (`shift`) is the left-hand key, so `keydown shift`
     /// can hold a modifier that survives across commands.
-    pub fn parse(input: &str) -> Result<Chord, String> {
+    pub fn parse(input: &str) -> Result<Combo, String> {
         pre_load_key_aliases("", ConfigFiletype::Yaml).map_err(|err| err.to_string())?;
         let parts: Vec<&str> = input.split('+').collect();
-        let (key_part, modifier_parts) = parts.split_last().ok_or("empty chord")?;
+        let (key_part, modifier_parts) = parts.split_last().ok_or("empty combo")?;
         let mut modifiers = Vec::new();
         for part in modifier_parts {
-            let key = parse_chord_modifier(part).ok_or_else(|| format!("unknown modifier: {part}"))?;
+            let key = parse_combo_modifier(part).ok_or_else(|| format!("unknown modifier: {part}"))?;
             modifiers.push(key);
         }
         let key = match parse_key(key_part) {
             Ok(key) => key,
             // The config rejects ambiguous modifier names as keys; for a
-            // lone modifier chord the left-hand key is the intended one.
+            // lone modifier combo the left-hand key is the intended one.
             Err(err) if modifier_parts.is_empty() => parse_modifier_alias(key_part)
                 .map(|modifier| modifier.to_key())
                 .ok_or_else(|| format!("invalid key: {err}"))?,
             Err(err) => return Err(format!("invalid key: {err}")),
         };
-        Ok(Chord { modifiers, key })
+        Ok(Combo { modifiers, key })
     }
 
-    /// Parse a chord with an optional `*N` repeat suffix (`Down*3`).
-    pub fn parse_with_repeat(input: &str) -> Result<Vec<Chord>, String> {
+    /// Parse a combo with an optional `*N` repeat suffix (`Down*3`).
+    pub fn parse_with_repeat(input: &str) -> Result<Vec<Combo>, String> {
         let (base, repeat) = match input.rsplit_once('*') {
             Some((base, count)) => {
                 let count: usize = count.parse().map_err(|_| format!("invalid repeat count: {count}"))?;
-                if count == 0 || count > MAX_CHORDS {
-                    return Err(format!("repeat count must be 1..={MAX_CHORDS}"));
+                if count == 0 || count > MAX_COMBOS {
+                    return Err(format!("repeat count must be 1..={MAX_COMBOS}"));
                 }
                 (base, count)
             }
             None => (input, 1),
         };
-        let chord = Chord::parse(base)?;
-        Ok(vec![chord; repeat])
+        let combo = Combo::parse(base)?;
+        Ok(vec![combo; repeat])
     }
 
     /// Modifier presses, key press/release, modifier releases in reverse order.
@@ -178,7 +178,7 @@ pub enum IpcCommand {
         scope: InjectScope,
         /// Simulated source device name; matches `device:` keymap conditions.
         device: Option<String>,
-        chords: Vec<Chord>,
+        combos: Vec<Combo>,
         phases: KeyPhases,
     },
     /// Pause command processing; maps to the existing Action::Delay.
@@ -251,29 +251,29 @@ pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (
             }
             (Some(IpcCommand::SetMode(mode)), Reply::Ok)
         }
-        ClientCommand::Key { scope, device, chords } => {
+        ClientCommand::Key { scope, device, combos } => {
             if !inject_enabled {
                 return injection_disabled();
             }
-            match parse_key_request(scope, device, &chords, KeyPhases::Tap) {
+            match parse_key_request(scope, device, &combos, KeyPhases::Tap) {
                 Ok(command) => (Some(command), Reply::Ok),
                 Err(reason) => (None, Reply::Err(reason)),
             }
         }
-        ClientCommand::Keydown { scope, device, chords } => {
+        ClientCommand::Keydown { scope, device, combos } => {
             if !inject_enabled {
                 return injection_disabled();
             }
-            match parse_key_request(scope, device, &chords, KeyPhases::Down) {
+            match parse_key_request(scope, device, &combos, KeyPhases::Down) {
                 Ok(command) => (Some(command), Reply::Ok),
                 Err(reason) => (None, Reply::Err(reason)),
             }
         }
-        ClientCommand::Keyup { scope, device, chords } => {
+        ClientCommand::Keyup { scope, device, combos } => {
             if !inject_enabled {
                 return injection_disabled();
             }
-            match parse_key_request(scope, device, &chords, KeyPhases::Up) {
+            match parse_key_request(scope, device, &combos, KeyPhases::Up) {
                 Ok(command) => (Some(command), Reply::Ok),
                 Err(reason) => (None, Reply::Err(reason)),
             }
@@ -294,11 +294,11 @@ pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (
 fn parse_key_request(
     scope: Option<InjectScope>,
     device: Option<String>,
-    chords: &[String],
+    combos: &[String],
     phases: KeyPhases,
 ) -> Result<IpcCommand, String> {
-    if chords.is_empty() {
-        return Err("missing chords".to_string());
+    if combos.is_empty() {
+        return Err("missing combos".to_string());
     }
     if let Some(device) = &device {
         if device.len() > MAX_MODE_LEN {
@@ -306,16 +306,16 @@ fn parse_key_request(
         }
     }
     let mut parsed = Vec::new();
-    for chord in chords {
-        parsed.extend(Chord::parse_with_repeat(chord)?);
+    for combo in combos {
+        parsed.extend(Combo::parse_with_repeat(combo)?);
     }
-    if parsed.len() > MAX_CHORDS {
-        return Err(format!("too many chords (max {MAX_CHORDS})"));
+    if parsed.len() > MAX_COMBOS {
+        return Err(format!("too many combos (max {MAX_COMBOS})"));
     }
     Ok(IpcCommand::SendKey {
         scope: scope.unwrap_or(InjectScope::Raw),
         device,
-        chords: parsed,
+        combos: parsed,
         phases,
     })
 }
@@ -743,7 +743,7 @@ mod tests {
     #[test]
     fn key_disabled_by_default() {
         assert_eq!(
-            cmd(&request("key", r#""chords":["f13"]"#), "insert", false).1,
+            cmd(&request("key", r#""combos":["f13"]"#), "insert", false).1,
             Reply::Err("injection disabled".into())
         );
         assert_eq!(
@@ -753,14 +753,14 @@ mod tests {
     }
 
     #[test]
-    fn key_single_chord_defaults_to_raw() {
+    fn key_single_combo_defaults_to_raw() {
         assert_eq!(
-            cmd(&request("key", r#""chords":["f13"]"#), "insert", true),
+            cmd(&request("key", r#""combos":["f13"]"#), "insert", true),
             (
                 Some(IpcCommand::SendKey {
                     scope: InjectScope::Raw,
                     device: None,
-                    chords: vec![Chord {
+                    combos: vec![Combo {
                         modifiers: vec![],
                         key: Key::KEY_F13
                     }],
@@ -772,19 +772,19 @@ mod tests {
     }
 
     #[test]
-    fn key_scope_and_multiple_chords() {
+    fn key_scope_and_multiple_combos() {
         assert_eq!(
-            cmd(&request("key", r#""scope":"remap","chords":["ctrl+shift+a","f13"]"#), "insert", true),
+            cmd(&request("key", r#""scope":"remap","combos":["ctrl+shift+a","f13"]"#), "insert", true),
             (
                 Some(IpcCommand::SendKey {
                     scope: InjectScope::Remap,
                     device: None,
-                    chords: vec![
-                        Chord {
+                    combos: vec![
+                        Combo {
                             modifiers: vec![Key::KEY_LEFTCTRL, Key::KEY_LEFTSHIFT],
                             key: Key::KEY_A
                         },
-                        Chord {
+                        Combo {
                             modifiers: vec![],
                             key: Key::KEY_F13
                         }
@@ -796,7 +796,7 @@ mod tests {
         );
         // Only raw and remap exist; removed entry-layer scopes are rejected.
         assert!(matches!(
-            cmd(&request("key", r#""scope":"expmap","chords":["x"]"#), "insert", true).1,
+            cmd(&request("key", r#""scope":"expmap","combos":["x"]"#), "insert", true).1,
             Reply::Err(_)
         ));
     }
@@ -804,12 +804,12 @@ mod tests {
     #[test]
     fn key_device_option() {
         assert_eq!(
-            cmd(&request("key", r#""device":"my-kbd","chords":["f13"]"#), "insert", true),
+            cmd(&request("key", r#""device":"my-kbd","combos":["f13"]"#), "insert", true),
             (
                 Some(IpcCommand::SendKey {
                     scope: InjectScope::Raw,
                     device: Some("my-kbd".into()),
-                    chords: vec![Chord {
+                    combos: vec![Combo {
                         modifiers: vec![],
                         key: Key::KEY_F13
                     }],
@@ -820,7 +820,7 @@ mod tests {
         );
         assert_eq!(
             cmd(
-                &request("key", &format!(r#""device":"{}","chords":["f13"]"#, "x".repeat(MAX_MODE_LEN + 1))),
+                &request("key", &format!(r#""device":"{}","combos":["f13"]"#, "x".repeat(MAX_MODE_LEN + 1))),
                 "insert",
                 true
             )
@@ -830,54 +830,54 @@ mod tests {
     }
 
     #[test]
-    fn key_missing_chords() {
-        assert_eq!(cmd(&request("key", r#""chords":[]"#), "insert", true).1, Reply::Err("missing chords".into()));
-        assert_eq!(cmd(&request("keydown", r#""chords":[]"#), "insert", true).1, Reply::Err("missing chords".into()));
-        assert_eq!(cmd(&request("keyup", r#""chords":[]"#), "insert", true).1, Reply::Err("missing chords".into()));
+    fn key_missing_combos() {
+        assert_eq!(cmd(&request("key", r#""combos":[]"#), "insert", true).1, Reply::Err("missing combos".into()));
+        assert_eq!(cmd(&request("keydown", r#""combos":[]"#), "insert", true).1, Reply::Err("missing combos".into()));
+        assert_eq!(cmd(&request("keyup", r#""combos":[]"#), "insert", true).1, Reply::Err("missing combos".into()));
     }
 
     #[test]
     fn key_repeat_suffix() {
-        let down = || Chord {
+        let down = || Combo {
             modifiers: vec![],
             key: Key::KEY_DOWN,
         };
         assert_eq!(
-            cmd(&request("key", r#""chords":["Down*3"]"#), "insert", true),
+            cmd(&request("key", r#""combos":["Down*3"]"#), "insert", true),
             (
                 Some(IpcCommand::SendKey {
                     scope: InjectScope::Raw,
                     device: None,
-                    chords: vec![down(), down(), down()],
+                    combos: vec![down(), down(), down()],
                     phases: KeyPhases::Tap,
                 }),
                 Reply::Ok
             )
         );
         assert_eq!(
-            cmd(&request("key", r#""chords":["Down*0"]"#), "insert", true).1,
+            cmd(&request("key", r#""combos":["Down*0"]"#), "insert", true).1,
             Reply::Err("repeat count must be 1..=16".into())
         );
         assert_eq!(
-            cmd(&request("key", r#""chords":["Down*17"]"#), "insert", true).1,
+            cmd(&request("key", r#""combos":["Down*17"]"#), "insert", true).1,
             Reply::Err("repeat count must be 1..=16".into())
         );
     }
 
     #[test]
     fn keydown_keyup_phases() {
-        let chord = vec![Chord {
+        let combo = vec![Combo {
             modifiers: vec![],
             key: Key::KEY_F13,
         }];
         for (command, phases) in [("keydown", KeyPhases::Down), ("keyup", KeyPhases::Up)] {
             assert_eq!(
-                cmd(&request(command, r#""chords":["f13"]"#), "insert", true),
+                cmd(&request(command, r#""combos":["f13"]"#), "insert", true),
                 (
                     Some(IpcCommand::SendKey {
                         scope: InjectScope::Raw,
                         device: None,
-                        chords: chord.clone(),
+                        combos: combo.clone(),
                         phases,
                     }),
                     Reply::Ok
@@ -887,15 +887,15 @@ mod tests {
     }
 
     #[test]
-    fn lone_modifier_chord_uses_the_left_key() {
+    fn lone_modifier_combo_uses_the_left_key() {
         // `keydown shift` holds LEFTSHIFT until a matching `keyup shift`.
         assert_eq!(
-            cmd(&request("keydown", r#""chords":["shift"]"#), "insert", true),
+            cmd(&request("keydown", r#""combos":["shift"]"#), "insert", true),
             (
                 Some(IpcCommand::SendKey {
                     scope: InjectScope::Raw,
                     device: None,
-                    chords: vec![Chord {
+                    combos: vec![Combo {
                         modifiers: vec![],
                         key: Key::KEY_LEFTSHIFT
                     }],
@@ -905,12 +905,12 @@ mod tests {
             )
         );
         // Modifier names elsewhere still require an explicit left/right key.
-        assert!(matches!(cmd(&request("key", r#""chords":["ctrl+shift"]"#), "insert", true).1, Reply::Err(_)));
+        assert!(matches!(cmd(&request("key", r#""combos":["ctrl+shift"]"#), "insert", true).1, Reply::Err(_)));
     }
 
     #[test]
     fn key_down_up_actions_halves() {
-        let chord = Chord::parse("ctrl+a").unwrap();
+        let combo = Combo::parse("ctrl+a").unwrap();
         let keys = |actions: Vec<Action>| -> Vec<(Key, KeyValue)> {
             actions
                 .iter()
@@ -921,21 +921,21 @@ mod tests {
                 .collect()
         };
         assert_eq!(
-            keys(chord.to_actions(true, false)),
+            keys(combo.to_actions(true, false)),
             vec![(Key::KEY_LEFTCTRL, KeyValue::Press), (Key::KEY_A, KeyValue::Press)]
         );
         assert_eq!(
-            keys(chord.to_actions(false, true)),
+            keys(combo.to_actions(false, true)),
             vec![(Key::KEY_A, KeyValue::Release), (Key::KEY_LEFTCTRL, KeyValue::Release)]
         );
     }
 
     #[test]
-    fn key_rejects_bad_chords() {
+    fn key_rejects_bad_combos() {
         for fields in [
-            r#""chords":["foo+bar"]"#,
-            r#""chords":["ctrl+"]"#,
-            r#""chords":["warp"]"#,
+            r#""combos":["foo+bar"]"#,
+            r#""combos":["ctrl+"]"#,
+            r#""combos":["warp"]"#,
         ] {
             let reply = cmd(&request("key", fields), "insert", true).1;
             assert!(matches!(reply, Reply::Err(_)), "{fields:?} → {reply:?}");
@@ -943,22 +943,22 @@ mod tests {
     }
 
     #[test]
-    fn chord_modifiers_reuse_the_config_parser() {
+    fn combo_modifiers_reuse_the_config_parser() {
         // Same aliases and case-insensitivity as `modmap`/`keymap` sources.
-        let chord = Chord::parse("S+a").unwrap();
-        assert_eq!(chord.modifiers, vec![Key::KEY_LEFTSHIFT]);
-        assert_eq!(chord.key, Key::KEY_A);
-        assert_eq!(Chord::parse("super+f13").unwrap().modifiers, vec![Key::KEY_LEFTMETA]);
-        assert_eq!(Chord::parse("control+alt+x").unwrap().modifiers, vec![Key::KEY_LEFTCTRL, Key::KEY_LEFTALT]);
+        let combo = Combo::parse("S+a").unwrap();
+        assert_eq!(combo.modifiers, vec![Key::KEY_LEFTSHIFT]);
+        assert_eq!(combo.key, Key::KEY_A);
+        assert_eq!(Combo::parse("super+f13").unwrap().modifiers, vec![Key::KEY_LEFTMETA]);
+        assert_eq!(Combo::parse("control+alt+x").unwrap().modifiers, vec![Key::KEY_LEFTCTRL, Key::KEY_LEFTALT]);
         // Exact keys work too, and a lone alias is the left-hand key.
-        assert_eq!(Chord::parse("KEY_RIGHTALT+x").unwrap().modifiers, vec![Key::KEY_RIGHTALT]);
-        assert_eq!(Chord::parse("shift").unwrap().key, Key::KEY_LEFTSHIFT);
+        assert_eq!(Combo::parse("KEY_RIGHTALT+x").unwrap().modifiers, vec![Key::KEY_RIGHTALT]);
+        assert_eq!(Combo::parse("shift").unwrap().key, Key::KEY_LEFTSHIFT);
     }
 
     #[test]
-    fn chord_to_actions_press_release_order() {
-        let chord = Chord::parse("ctrl+a").unwrap();
-        let actions = chord.to_actions(true, true);
+    fn combo_to_actions_press_release_order() {
+        let combo = Combo::parse("ctrl+a").unwrap();
+        let actions = combo.to_actions(true, true);
         let keys: Vec<(Key, KeyValue)> = actions
             .iter()
             .map(|action| match action {

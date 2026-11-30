@@ -46,25 +46,25 @@ line per command, in order.
 With `ipc.inject: true`, the key injection commands become available. They
 reply `ok\n` on success and `err REASON\n` on failure.
 
-- `key` / `keydown` / `keyup` — inject key chords:
+- `key` / `keydown` / `keyup` — inject key combos:
 
   ```
-  {"command":"key","scope":"raw","device":"my-kbd","chords":["ctrl+a","Down*3"]}
+  {"command":"key","scope":"raw","device":"my-kbd","combos":["ctrl+a","Down*3"]}
   ```
 
-  A chord is `MODIFIER+...+KEY` using the config key names (`ctrl`, `shift`,
+  A combo is `MODIFIER+...+KEY` using the config key names (`ctrl`, `shift`,
   `alt`, `super`, then e.g. `f13`, `KEY_F13`, `CODE_183`), with an
-  optional `*N` repeat suffix (1–16 per command). A lone modifier chord
+  optional `*N` repeat suffix (1–16 per command). A lone modifier combo
   (`shift`) means the left-hand key. `keydown` emits only the press half and
   `keyup` only the release half, so a held modifier can span several commands:
 
   ```
-  {"command":"keydown","chords":["shift"]}
-  {"command":"key","chords":["a"]}
-  {"command":"keyup","chords":["shift"]}
+  {"command":"keydown","combos":["shift"]}
+  {"command":"key","combos":["a"]}
+  {"command":"keyup","combos":["shift"]}
   ```
 
-  `scope` selects whether the chords go through remapping:
+  `scope` selects whether the combos go through remapping:
 
   | scope | flow |
   |---|---|
@@ -72,7 +72,7 @@ reply `ok\n` on success and `err REASON\n` on failure.
   | `remap` | through the normal pipeline (experimental_map → modmap → keymap), exactly like a physical key |
 
   `device` is a simulated source device name (default `xremap-ipc`) that
-  `device:` keymap conditions can match. With `raw` the chords never match a
+  `device:` keymap conditions can match. With `raw` the combos never match a
   rule; with `remap` you can still control when rules apply with `mode`,
   `device:` and the usual conditions.
 
@@ -157,13 +157,13 @@ $ socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/xremap.sock
 pong
 {"command":"set-mode","mode":"emacs-read-only"}
 ok
-{"command":"key","chords":["shift"]}
+{"command":"key","combos":["shift"]}
 ok
 {"command":"sleep","milliseconds":50}
 ok
-{"command":"key","chords":["x"]}
+{"command":"key","combos":["x"]}
 ok
-{"command":"keyup","chords":["shift"]}
+{"command":"keyup","combos":["shift"]}
 ok
 ```
 
