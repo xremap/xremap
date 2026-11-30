@@ -1,11 +1,12 @@
 #![cfg(feature = "device-test")]
 
-use crate::common::key_press;
 use crate::common::xremap_controller::XremapController;
+use crate::common::{assert_events, key_press};
 use evdev::KeyCode;
 use indoc::indoc;
 use std::io::{BufRead, BufReader, Error, ErrorKind, Write};
 use std::os::unix::net::UnixStream;
+use std::time::Instant;
 
 mod common;
 
@@ -109,4 +110,94 @@ pub fn e2e_ipc_max_connections() -> anyhow::Result<()> {
     ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12)])?;
     ctrl.wait_for_output()?;
     Ok(())
+}
+
+#[test]
+pub fn e2e_ipc_key_injection_is_disabled_by_default() -> anyhow::Result<()> {
+    let ctrl = XremapController::builder().config_with_ipc("")?.build()?;
+
+    // Injection requires `ipc.inject: true`; the daemon must stay up.
+    assert_eq!("err injection disabled\n", ctrl.ipc_client_failure(vec!["key", "f24"])?);
+    assert_eq!("err injection disabled\n", ctrl.ipc_client_failure(vec!["keydown", "shift"])?);
+    assert_eq!("err injection disabled\n", ctrl.ipc_client_failure(vec!["sleep", "1"])?);
+    assert_eq!("pong\n", ctrl.ipc_client(vec!["ping"])?);
+    ctrl.kill()
+}
+
+#[test]
+pub fn e2e_ipc_inject_invalid_key_cur() -> anyhow::Result<()> {
+    let ctrl = XremapController::builder()
+        .ipc_inject(true)
+        .config_with_ipc("")?
+        .build()?;
+    assert_eq!("err invalid key: Unknown key 'abcdef'\n", ctrl.ipc_client_failure(vec!["key", "abcdef"])?);
+    ctrl.kill()
+}
+
+#[test]
+pub fn e2e_ipc_injected_keys_bypass_remapping_by_default() -> anyhow::Result<()> {
+    let mut ctrl = XremapController::builder()
+        .ipc_inject(true)
+        .config_with_ipc(&indoc! {"
+            keymap:
+                - remap:
+                    f23: null
+                    f24: null
+            ",
+        })?
+        .build()?;
+
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["key", "f23"])?);
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["key", "--scope", "raw", "f24"])?);
+
+    assert_events(
+        ctrl.fetch_until_key(KeyCode::KEY_F24)?,
+        indoc! {"
+            f23:1
+            f23:0
+            f24:1
+            f24:0
+        "},
+    );
+
+    ctrl.kill()
+}
+
+#[test]
+pub fn e2e_ipc_injected_keys_enter_the_keymap() -> anyhow::Result<()> {
+    let ctrl = XremapController::builder()
+        .ipc_inject(true)
+        .config_with_ipc(&indoc! {"
+            keymap:
+                - remap:
+                    f24: { action: exit }
+            ",
+        })?
+        .build()?;
+
+    // `keydown`/`keyup` are accepted; the injected key then flows through the
+    // keymap (scope `remap`) and triggers the configured exit. The raw scope
+    // bypasses the pipeline, so the mapping would not match.
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["keydown", "--scope", "remap", "f24"])?);
+    ctrl.wait_for_output()?;
+    Ok(())
+}
+
+#[test]
+pub fn e2e_ipc_sleep_pauses_but_keeps_the_daemon_responsive() -> anyhow::Result<()> {
+    let ctrl = XremapController::builder()
+        .ipc_inject(true)
+        .config_with_ipc(&indoc! {"
+            keymap:
+                - remap:
+                    f12: { action: exit }
+            ",
+        })?
+        .build()?;
+
+    let start = Instant::now();
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["sleep", "100"])?);
+    assert!(Instant::now().duration_since(start).as_millis() > 100);
+    assert_eq!("pong\n", ctrl.ipc_client(vec!["ping"])?);
+    ctrl.kill()
 }
