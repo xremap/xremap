@@ -26,7 +26,7 @@ fn dbus_load_script(conn: &Connection, path: &Path) -> Result<i32> {
             "/Scripting",
             Some("org.kde.kwin.Scripting"),
             "loadScript",
-            // since OsStr does not implement zvariant::Type, the temp-path must be valid utf-8
+            // since OsStr does not implement zbus::Type, the temp-path must be valid utf-8
             &(
                 path.to_str()
                     .ok_or(anyhow::format_err!("Temp-path must be valid utf-8"))?,

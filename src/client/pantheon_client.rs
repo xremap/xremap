@@ -1,7 +1,7 @@
 use crate::client::{Client, WindowInfo};
 use anyhow::{bail, Result};
 use std::collections::HashMap;
-use zbus::zvariant::Value;
+use zbus::Variant;
 use zbus::{block_on, Connection};
 
 #[derive(Debug)]
@@ -47,7 +47,7 @@ impl PantheonClient {
         .body();
 
         Ok(body
-            .deserialize::<Vec<(u64, HashMap<String, Value>)>>()?
+            .deserialize::<Vec<(u64, HashMap<String, Variant>)>>()?
             .into_iter()
             .map(|(id, dict)| PantheonWindow {
                 id: format!("{id}"),
