@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use zbus::fdo::DBusProxy;
-use zbus::zvariant::{OwnedObjectPath, Value};
 use zbus::{block_on, Connection, MatchRule, Message, MessageStream};
+use zbus::{OwnedObjectPath, Variant};
 
 pub struct SessionMonitor {
     socket_path: String,
@@ -45,14 +45,14 @@ impl SessionMonitor {
     pub fn run(&self) -> Result<()> {
         let session_new_rule = MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
-            .interface("org.freedesktop.login1.Manager")?
-            .member("SessionNew")?
-            .build();
+            .interface("org.freedesktop.login1.Manager")
+            .member("SessionNew")
+            .build()?;
         let session_removed_rule = MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
-            .interface("org.freedesktop.login1.Manager")?
-            .member("SessionRemoved")?
-            .build();
+            .interface("org.freedesktop.login1.Manager")
+            .member("SessionRemoved")
+            .build()?;
         let connection = block_on(Connection::system())?;
         let proxy = block_on(DBusProxy::new(&connection))?;
         let connection = self.connection.get_or_init(|| connection);
@@ -95,7 +95,7 @@ impl SessionMonitor {
                 let path_ref = header.path().ok_or_else(|| anyhow::anyhow!("No path in message"))?;
                 let session_path: OwnedObjectPath = path_ref.clone().into();
                 let body = message.body();
-                let (_name, changed, _invalidated): (String, HashMap<String, Value<'_>>, Vec<String>) =
+                let (_name, changed, _invalidated): (String, HashMap<String, Variant<'_>>, Vec<String>) =
                     body.deserialize()?;
                 self.handle_properties_changed(session_path, changed);
             }
@@ -118,7 +118,7 @@ impl SessionMonitor {
 
     fn handle_new_session(&self, session_id: &String, session_path: &OwnedObjectPath) -> Result<()> {
         let connection = self.connection.get().ok_or(anyhow!("not connected"))?;
-        let session_proxy = block_on(SessionProxy::builder(&connection).path(session_path)?.build())?;
+        let session_proxy = block_on(SessionProxy::builder(&connection).path(session_path).build())?;
         let (seat_id, _seat_path) = block_on(session_proxy.seat())?;
         if seat_id.is_empty() {
             debug!("Ignoring unseated session {}", session_id);
@@ -140,8 +140,8 @@ impl SessionMonitor {
         Ok(())
     }
 
-    fn handle_properties_changed(&self, session_path: OwnedObjectPath, changed: HashMap<String, Value<'_>>) {
-        if let Some(Value::Bool(is_active)) = changed.get("Active") {
+    fn handle_properties_changed(&self, session_path: OwnedObjectPath, changed: HashMap<String, Variant<'_>>) {
+        if let Some(Variant::Bool(is_active)) = changed.get("Active") {
             let mut sessions = self.sessions.lock().unwrap();
             if *is_active {
                 if let Some(session) = sessions.activate(session_path) {
@@ -164,7 +164,7 @@ impl SessionMonitor {
                 continue;
             }
             info!("Existing session: {} (uid={}, seat={})", session_id, uid, seat_id);
-            let session_proxy = block_on(SessionProxy::builder(&connection).path(&session_path)?.build())?;
+            let session_proxy = block_on(SessionProxy::builder(&connection).path(&session_path).build())?;
             let is_active = block_on(session_proxy.active())?;
             let session = Session {
                 id: session_id.clone(),
@@ -195,10 +195,10 @@ impl SessionMonitor {
 fn session_changed_rule(session_path: &OwnedObjectPath) -> Result<MatchRule<'_>> {
     Ok(MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .interface("org.freedesktop.DBus.Properties")?
-        .path(session_path)?
-        .member("PropertiesChanged")?
-        .build())
+        .interface("org.freedesktop.DBus.Properties")
+        .path(session_path)
+        .member("PropertiesChanged")
+        .build()?)
 }
 
 fn user_socket_path(path: &String, uid: u32) -> PathBuf {
