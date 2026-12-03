@@ -63,6 +63,28 @@ pub enum ClientCommand {
         /// Milliseconds to pause.
         milliseconds: u64,
     },
+    /// Press and release mouse buttons (`left`, `middle`, `right`). Requires `ipc.inject`.
+    Click {
+        /// Buttons to click, e.g. `left middle right`.
+        #[arg(required = true, num_args = 1.., value_name = "BUTTON")]
+        buttons: Vec<String>,
+    },
+    /// Scroll vertically (REL_WHEEL). Requires `ipc.inject`.
+    Wheel {
+        /// Positive scrolls up, negative down.
+        #[arg(allow_hyphen_values = true)]
+        amount: i32,
+    },
+    /// Scroll horizontally (REL_HWHEEL). Requires `ipc.inject`.
+    #[serde(rename = "hwheel")]
+    Hwheel {
+        /// Positive scrolls right, negative left.
+        #[arg(allow_hyphen_values = true)]
+        amount: i32,
+    },
+    /// Move the pointer by X/Y units (REL_X / REL_Y). Requires `ipc.inject`.
+    #[serde(rename = "mousemove")]
+    Mousemove { x: i32, y: i32 },
 }
 
 /// Send one subcommand to a running xremap and print the reply. Exit code is
@@ -133,6 +155,25 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&ClientCommand::Sleep { milliseconds: 100 }).unwrap(),
             r#"{"command":"sleep","milliseconds":100}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ClientCommand::Click {
+                buttons: vec!["left".to_string()]
+            })
+            .unwrap(),
+            r#"{"command":"click","buttons":["left"]}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ClientCommand::Wheel { amount: -2 }).unwrap(),
+            r#"{"command":"wheel","amount":-2}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ClientCommand::Hwheel { amount: 1 }).unwrap(),
+            r#"{"command":"hwheel","amount":1}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ClientCommand::Mousemove { x: 4, y: -4 }).unwrap(),
+            r#"{"command":"mousemove","x":4,"y":-4}"#
         );
     }
 }

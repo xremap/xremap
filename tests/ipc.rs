@@ -201,3 +201,47 @@ pub fn e2e_ipc_sleep_pauses_but_keeps_the_daemon_responsive() -> anyhow::Result<
     assert_eq!("pong\n", ctrl.ipc_client(vec!["ping"])?);
     ctrl.kill()
 }
+
+#[test]
+pub fn e2e_ipc_pointer_commands() -> anyhow::Result<()> {
+    let ctrl = XremapController::builder()
+        .ipc_inject(true)
+        .config_with_ipc(&indoc! {"
+            keymap:
+                - remap:
+                    f12: { action: exit }
+            ",
+        })?
+        .build()?;
+
+    // Zero amounts keep the test from moving the harness's pointer.
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["wheel", "0"])?);
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["hwheel", "0"])?);
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["mousemove", "0", "0"])?);
+    assert_eq!("err unknown button: up (left/middle/right)\n", ctrl.ipc_client_failure(vec!["click", "up"])?);
+    ctrl.kill()
+}
+
+#[test]
+pub fn e2e_ipc_wheel_requires_enable_wheel() -> anyhow::Result<()> {
+    // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL axis,
+    // and an emit on an unregistered axis is silently dropped, so the command
+    // must fail loudly instead of replying `ok`.
+    let ctrl = XremapController::builder()
+        .ipc_inject(true)
+        .config_with_ipc(&indoc! {"
+            enable_wheel: false
+            keymap:
+                - remap:
+                    f12: { action: exit }
+            ",
+        })?
+        .build()?;
+
+    let wheel_error = "err wheel events are disabled (set `enable_wheel: true` to inject them)\n";
+    assert_eq!(wheel_error, ctrl.ipc_client_failure(vec!["wheel", "1"])?);
+    assert_eq!(wheel_error, ctrl.ipc_client_failure(vec!["hwheel", "1"])?);
+    // Pointer movement and clicks do not need the wheel axes.
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["mousemove", "0", "0"])?);
+    ctrl.kill()
+}

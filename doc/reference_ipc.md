@@ -19,7 +19,7 @@ ipc:                    # omit the whole section to disable IPC entirely
 | Option | Default | Meaning |
 |---|---|---|
 | `socket` | (none — IPC off) | `true` for the default path, or an explicit path. `false` explicitly disables. |
-| `inject` | `false` | Enables the injection command family: `key`, `keydown`, `keyup` and `sleep`. |
+| `inject` | `false` | Enables the injection command family: `key`, `keydown`, `keyup`, `click`, `wheel`, `hwheel`, `mousemove` and `sleep`. |
 
 The default socket path falls back to `$TMPDIR/xremap-<uid>.sock` when
 `$XDG_RUNTIME_DIR` is unset.
@@ -77,6 +77,12 @@ reply `ok\n` on success and `err REASON\n` on failure.
   rule; with `remap` you can still control when rules apply with `mode`,
   `device:` and the usual conditions.
 
+- `click` — press and release mouse buttons:
+  `{"command":"click","buttons":["left","middle","right"]}` (also `1`, `2`, `3`).
+- `wheel` / `hwheel` — scroll vertically/horizontally:
+  `{"command":"wheel","amount":-2}`. Fails loudly when `enable_wheel: false`.
+- `mousemove` — move the pointer by X/Y units:
+  `{"command":"mousemove","x":4,"y":-4}`.
 - `sleep` — pause command processing for 1–5000 ms:
   `{"command":"sleep","milliseconds":100}`. This blocks xremap's event loop,
   so it is meant for short sequencing pauses.
