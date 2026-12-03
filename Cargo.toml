@@ -23,7 +23,6 @@ niri-ipc = { version = "25.11.0", optional = true }
 regex = "1.12.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-serde_yaml = "0.9"
 wayland-client = { version = "0.31.12", optional = true }
 wayland-protocols-wlr = { version = "0.3.10", features = ["client"], optional = true }
 x11rb = { version = "0.14.0", optional = true }
@@ -35,6 +34,7 @@ wayland-protocols = { version = "0.32.10", features = ["client"], optional = tru
 wayland-scanner = { version = "0.31.10", optional = true }
 wayland-backend = { version = "0.3.15", optional = true }
 indexmap = { version = "2.14.0", features = ["serde"] }
+yaml_serde = "0.10.7"
 
 [dev-dependencies]
 fastrand = "2.4.1"

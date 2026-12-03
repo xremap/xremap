@@ -191,7 +191,7 @@ pub fn load_configs(filenames: &[PathBuf]) -> Result<Config, Box<dyn error::Erro
     for filename in &filenames[1..] {
         let config_contents = fs::read_to_string(filename)?;
         let mut c: ParseConfig = match get_file_ext(filename) {
-            ConfigFiletype::Yaml => serde_yaml::from_str(&config_contents)?,
+            ConfigFiletype::Yaml => yaml_serde::from_str(&config_contents)?,
             ConfigFiletype::Toml => toml::from_str(&config_contents)?,
         };
 
@@ -242,7 +242,7 @@ pub fn load_first_config(content: &str, file_type: ConfigFiletype) -> Result<Par
     pre_load_key_aliases(content, file_type)?;
 
     let config: ParseConfig = match file_type {
-        ConfigFiletype::Yaml => serde_yaml::from_str(content)?,
+        ConfigFiletype::Yaml => yaml_serde::from_str(content)?,
         ConfigFiletype::Toml => toml::from_str(content)?,
     };
 

@@ -24,7 +24,7 @@ pub fn pre_load_key_aliases(content: &str, file_type: ConfigFiletype) -> Result<
     unsafe { ALIASES = Some(HashMap::new()) };
 
     let config: AliasConfig = match file_type {
-        ConfigFiletype::Yaml => serde_yaml::from_str(content)?,
+        ConfigFiletype::Yaml => yaml_serde::from_str(content)?,
         ConfigFiletype::Toml => toml::from_str(content)?,
     };
 
