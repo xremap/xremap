@@ -35,7 +35,9 @@ keypress_delay_ms: 10 # Default is `0`
 
 Some applications have trouble understanding synthesized key events, especially on
 Wayland. `keypress_delay_ms` can be used to workaround the issue. Only events from
-key combos in `keymap` are delayed. If that isn't enough try `throttle_ms`.
+key combos in `keymap` are delayed, plus combos injected through the IPC
+`key`/`keydown`/`keyup`/`click`/`type` commands. If that isn't enough try
+`throttle_ms`.
 
 ### throttle_ms
 
