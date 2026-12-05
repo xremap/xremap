@@ -14,7 +14,7 @@ use crate::action::Action;
 use crate::client_mode::ClientCommand;
 use crate::config::key::parse_key;
 use crate::config::key_aliases::pre_load_key_aliases;
-use crate::config::key_combo::{parse_modifier_alias, split_key_combo};
+use crate::config::key_combo::parse_modifier_alias;
 use crate::config::ConfigFiletype;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, KeyValue};
@@ -82,6 +82,14 @@ fn parse_combo_modifier(part: &str) -> Option<Key> {
     parse_modifier_alias(part)
         .map(|modifier| modifier.to_key())
         .or_else(|| parse_key(part).ok())
+}
+
+/// Split a key-combo string on `+` or `-`. Both are accepted as separators:
+/// config files traditionally use `-` (e.g. `ctrl-a`), the IPC uses `+`
+/// (e.g. `ctrl+a`). Key names contain neither character, so the two
+/// separators are unambiguous.
+pub fn split_key_combo(input: &str) -> Vec<&str> {
+    input.split(|c| c == '+' || c == '-').collect()
 }
 
 impl Combo {

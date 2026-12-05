@@ -255,19 +255,6 @@ fn test_yaml_keymap_array() {
 }
 
 #[test]
-fn test_yaml_keymap_plus_separator() {
-    // The IPC `+` separator is accepted too, so keymap and IPC share the
-    // same combo notation.
-    yaml_assert_parse(indoc! {"
-    keymap:
-      - remap:
-          C+w:
-            - Shift+C+w
-            - C+x
-    "})
-}
-
-#[test]
 fn test_yaml_keymap_remap_timeout_as_sequence() {
     yaml_assert_parse(indoc! {"
     keymap:
