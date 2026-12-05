@@ -1,3 +1,23 @@
+## v0.15.20
+
+Features
+
+- Add pointer IPC commands: click, wheel, hwheel, mousemove https://github.com/xremap/xremap/pull/1055
+- Add IPC key injection commands https://github.com/xremap/xremap/pull/1052
+
+Fixes
+
+- Prevent race-condition when grabbing the devices https://github.com/xremap/xremap/pull/1057
+- Fix GNOME client connect when no window is focused https://github.com/xremap/xremap/pull/1051
+- Fix panic on incorrect data https://github.com/xremap/xremap/pull/1053
+- Fix FreeBSD exits on device disconnect https://github.com/xremap/xremap/pull/1050
+
+Maintenance
+
+- Update github and crates https://github.com/xremap/xremap/pull/1065
+- Replace serde_yaml with yaml_serde https://github.com/xremap/xremap/pull/1063
+- Revert unreleased support for key combo with + separator https://github.com/xremap/xremap/pull/1066
+
 ## v0.15.19
 
 - Add IPC control socket. https://github.com/xremap/xremap/pull/1047
