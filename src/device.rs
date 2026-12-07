@@ -80,7 +80,21 @@ pub fn select_input_devices(
     watch: bool,
     own_device: &str,
 ) -> anyhow::Result<HashMap<PathBuf, InputDevice>> {
-    let mut devices = input_devices()?;
+    select_input_devices_from_paths(device_opts, ignore_opts, mouse, watch, own_device, None)
+}
+
+pub(crate) fn select_input_devices_from_paths(
+    device_opts: &[String],
+    ignore_opts: &[String],
+    mouse: bool,
+    watch: bool,
+    own_device: &str,
+    paths: Option<Vec<PathBuf>>,
+) -> anyhow::Result<HashMap<PathBuf, InputDevice>> {
+    let mut devices = match paths {
+        Some(paths) => paths.into_iter().filter_map(open_device).collect(),
+        None => input_devices()?,
+    };
     devices.sort();
 
     if devices.is_empty() {

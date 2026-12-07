@@ -2,8 +2,8 @@ use crate::action_dispatcher::ActionDispatcher;
 use crate::client::{print_open_windows, print_supported_desktops};
 use crate::config::{load_configs, Config};
 use crate::device::{
-    choose_device_name, open_device, output_device, print_device_details, print_device_list, select_input_devices,
-    InputDevice, InputDeviceInfo,
+    choose_device_name, open_device, output_device, print_device_details, print_device_list,
+    select_input_devices_from_paths, InputDevice, InputDeviceInfo,
 };
 use crate::event::{Event, RelativeEvent};
 use crate::event_handler::EventHandler;
@@ -260,8 +260,20 @@ pub fn xremap_cli(mut plugin: impl Plugin) -> anyhow::Result<()> {
         // Create the device watcher before scanning devices to prevent race-condition.
         let device_watcher = DeviceWatcher::new(watch_devices).context("Setting up device watcher")?;
 
-        let mut input_devices =
-            select_input_devices(&device_filter, &ignore_filter, mouse, watch_devices, &own_device)?;
+        let initial_paths = match &device_watcher {
+            Some(watcher) => watcher
+                .initial_device_paths()
+                .context("Enumerating initialized input devices")?,
+            None => None,
+        };
+        let mut input_devices = select_input_devices_from_paths(
+            &device_filter,
+            &ignore_filter,
+            mouse,
+            watch_devices,
+            &own_device,
+            initial_paths,
+        )?;
 
         // Watchers
         let mut config_watcher =
