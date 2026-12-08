@@ -5,7 +5,7 @@ use log::debug;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use zbus::{block_on, zvariant, Connection, Error, Message};
+use zbus::{block_on, Connection, Error, Message};
 
 pub struct GnomeClient {
     socket_path: Option<String>,
@@ -56,7 +56,7 @@ impl GnomeClient {
 
     fn call_method<B>(&mut self, method: &str, body: &B) -> anyhow::Result<Message>
     where
-        B: serde::ser::Serialize + zvariant::Type,
+        B: serde::ser::Serialize + zbus::Type,
     {
         self.connect();
 

@@ -26,7 +26,6 @@ serde_json = "1.0"
 wayland-client = { version = "0.31.12", optional = true }
 wayland-protocols-wlr = { version = "0.3.10", features = ["client"], optional = true }
 x11rb = { version = "0.14.0", optional = true }
-zbus = { version = "5.15.0", optional = true }
 hyprland = { version = "0.4.0-beta.3", optional = true }
 toml = "1.1.2"
 udev = { version = "0.9.3", optional = true }
@@ -35,6 +34,7 @@ wayland-scanner = { version = "0.31.10", optional = true }
 wayland-backend = { version = "0.3.15", optional = true }
 indexmap = { version = "2.14.0", features = ["serde"] }
 yaml_serde = "0.10.7"
+zbus = { version = "6.6.0", optional = true }
 
 [dev-dependencies]
 fastrand = "2.4.1"

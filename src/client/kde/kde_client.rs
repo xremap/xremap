@@ -31,15 +31,15 @@ impl KdeClient {
 
     fn connect(&mut self) -> Result<()> {
         self._server = Some(block_on(
-            Builder::session()?
-                .name("com.k0kubun.Xremap")?
+            Builder::session()
+                .name("com.k0kubun.Xremap")
                 .serve_at(
                     "/com/k0kubun/Xremap",
                     DbusServerInterface {
                         active_window: Arc::clone(&self.active_window),
                         log_window_changes: self.log_window_changes,
                     },
-                )?
+                )
                 .build(),
         )?);
 
