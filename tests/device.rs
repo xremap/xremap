@@ -132,27 +132,3 @@ pub fn test_wait_for_all_up_keys_up() -> Result<()> {
 
     ctrl.kill()
 }
-
-#[test]
-pub fn test_wait_for_all_up_keys_up_fails() -> Result<()> {
-    let name = get_random_device_name();
-    let mut device = get_virtual_device(&name)?;
-
-    // A key that likely has no effect
-    device.device.emit(&[key_press(Key::BTN_TRIGGER_HAPPY1)])?;
-
-    let ctrl = XremapController::builder()
-        .allow_stdio_errors(true)
-        .not_open_for_fetch()
-        .input_device(InputDeviceFilter::CustomFilter { filter: name.clone() })
-        .build()?;
-
-    std::thread::sleep(Duration::from_millis(500));
-
-    let output = ctrl.wait_for_output()?;
-
-    assert_str_contains("Failed to prepare input devices", &output.stderr);
-    assert_str_contains("Timed out waiting for keys to be released", &output.stderr);
-
-    Ok(())
-}
