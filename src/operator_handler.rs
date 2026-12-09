@@ -54,14 +54,20 @@ impl OperatorHandler {
             let bypass = config.bypass.overwrite(expmap.bypass);
 
             for chord in &expmap.chords {
-                let operators = SimOperator::get_ops(chord.clone().finish(bypass));
+                if chord.keys.len() < 2 {
+                    panic!("There must be at least two keys for a chord.");
+                }
 
-                append(operators, &mut lookup_map, expmap);
+                // Chords need a definition for each start_key.
+                for key in &chord.keys {
+                    append(*key, SimOperator::get_ops(chord.clone().finish(bypass)), &mut lookup_map, expmap);
+                }
             }
 
             for (key, op) in &expmap.remap {
-                let operators = get_static_operators(*key, op, bypass);
-                append(operators, &mut lookup_map, expmap);
+                for operator in get_static_operators(op, bypass) {
+                    append(*key, operator, &mut lookup_map, expmap);
+                }
             }
         }
 
@@ -114,38 +120,37 @@ impl OperatorHandler {
 }
 
 /// Makes the static operators, that is needed for the given configuration file definition.
-fn get_static_operators(key: Key, op: &ExpmapOperator, bypass: bool) -> Vec<(Key, Box<dyn StaticOperator>)> {
+fn get_static_operators(op: &ExpmapOperator, bypass: bool) -> Vec<Box<dyn StaticOperator>> {
     match op {
-        ExpmapOperator::DoubleTap(dbltap) => DoubleTapOperator::get_ops(key, dbltap.clone().finish(bypass)),
-        ExpmapOperator::Throttle(definition) => ThrottleOperator::get_ops(key, definition.clone().finish(bypass)),
-        ExpmapOperator::OneShot(definition) => OneshotOperator::get_ops(key, definition.clone().finish(bypass)),
+        ExpmapOperator::DoubleTap(dbltap) => vec![DoubleTapOperator::get_ops(dbltap.clone().finish(bypass))],
+        ExpmapOperator::Throttle(definition) => vec![ThrottleOperator::get_ops(definition.clone().finish(bypass))],
+        ExpmapOperator::OneShot(definition) => vec![OneshotOperator::get_ops(definition.clone().finish(bypass))],
         ExpmapOperator::Select(operators) => operators
             .iter()
-            .flat_map(|operator| get_static_operators(key, operator, bypass))
+            .flat_map(|operator| get_static_operators(operator, bypass))
             .collect(),
     }
 }
 
 fn append(
-    operators: Vec<(Key, Box<dyn StaticOperator>)>,
+    key: Key,
+    operator: Box<dyn StaticOperator>,
     lookup_map: &mut HashMap<Key, Vec<OperatorEntry>>,
     expmap: &Expmap,
 ) {
-    for (key, operator) in operators {
-        let entry = OperatorEntry {
-            operator,
-            application: expmap.application.clone(),
-            title: expmap.window.clone(),
-        };
-        match lookup_map.get_mut(&key) {
-            Some(current) => {
-                current.push(entry);
-            }
-            None => {
-                lookup_map.insert(key, vec![entry]);
-            }
-        };
-    }
+    let entry = OperatorEntry {
+        operator,
+        application: expmap.application.clone(),
+        title: expmap.window.clone(),
+    };
+    match lookup_map.get_mut(&key) {
+        Some(current) => {
+            current.push(entry);
+        }
+        None => {
+            lookup_map.insert(key, vec![entry]);
+        }
+    };
 }
 
 #[derive(Debug)]
