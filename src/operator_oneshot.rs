@@ -50,7 +50,7 @@ enum State {
 }
 
 #[derive(Debug)]
-pub struct ActiveOneshotOperator {
+struct ActiveOneshotOperator {
     key: Key,
     actions: ExpmapActions,
     state: State,

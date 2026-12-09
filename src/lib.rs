@@ -35,6 +35,7 @@ mod ipc_server;
 mod key_repeater;
 mod main_controller;
 mod main_impl;
+mod operator_cancel;
 mod operator_double_tap;
 mod operator_handler;
 mod operator_oneshot;
