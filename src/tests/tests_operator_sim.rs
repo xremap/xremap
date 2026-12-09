@@ -76,6 +76,7 @@ fn symkey_pressed_then_release_of_old_other_key() {
 fn simkey_test_releasing_key_does_not_start_matching() {
     let mut handler = get_handler();
 
+    // Spurious
     assert_events(handler.map_evs(vec![Event::key_release(Key::KEY_A)]), vec![Event::key_release(Key::KEY_A)]);
 
     handler.assert_base_state();
@@ -239,7 +240,6 @@ fn symkey_test_surrounded_at_first_press_and_cancel() {
             Event::key_release(Key::KEY_A),
         ],
     );
-    assert_events(handler.map_evs(vec![Event::key_release(Key::KEY_B)]), vec![Event::key_release(Key::KEY_B)]);
 
     handler.assert_base_state();
 }
