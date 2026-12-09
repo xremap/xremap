@@ -476,8 +476,10 @@ fn select_readable<'a>(
 /// Runtime state of the IPC server.
 struct IpcState {
     server: IpcServer,
-    /// Enable the key/sleep injection command family.
+    /// Enable the injection command family.
     inject_enabled: bool,
+    /// Resolves text to key combos for the `type` command.
+    typist: crate::typist::Typist,
 }
 
 impl IpcState {
@@ -499,7 +501,12 @@ impl IpcState {
                     Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
                 }
                 let (command, mut reply) = match line {
-                    Ok(line) => crate::ipc_server::handle_command(&line, handler.current_mode(), self.inject_enabled),
+                    Ok(line) => crate::ipc_server::handle_command(
+                        &line,
+                        handler.current_mode(),
+                        self.inject_enabled,
+                        &mut self.typist,
+                    ),
                     Err(reason) => (None, crate::ipc_server::Reply::Err(reason)),
                 };
                 let mut next_action = None;
@@ -540,6 +547,7 @@ fn build_ipc(config: &Config) -> anyhow::Result<Option<IpcState>> {
     Ok(Some(IpcState {
         server,
         inject_enabled: ipc.inject,
+        typist: crate::typist::Typist::new(),
     }))
 }
 

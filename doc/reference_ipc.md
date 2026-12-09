@@ -19,7 +19,7 @@ ipc:                    # omit the whole section to disable IPC entirely
 | Option | Default | Meaning |
 |---|---|---|
 | `socket` | (none — IPC off) | `true` for the default path, or an explicit path. `false` explicitly disables. |
-| `inject` | `false` | Enables the injection command family: `key`, `keydown`, `keyup`, `click`, `wheel`, `hwheel`, `mousemove` and `sleep`. |
+| `inject` | `false` | Enables the injection command family: `key`, `keydown`, `keyup`, `click`, `wheel`, `hwheel`, `mousemove`, `sleep` and `type`. |
 
 The default socket path falls back to `$TMPDIR/xremap-<uid>.sock` when
 `$XDG_RUNTIME_DIR` is unset.
@@ -86,6 +86,29 @@ reply `ok\n` on success and `err REASON\n` on failure.
 - `sleep` — pause command processing for 1–5000 ms:
   `{"command":"sleep","milliseconds":100}`. This blocks xremap's event loop,
   so it is meant for short sequencing pauses.
+
+- `type` — type text through the keyboard layout:
+
+  ```
+  {"command":"type","text":"hi\n中","layout":"us","variant":"","method":"keys,compose,unicode"}
+  ```
+
+  Requires a binary built with the **`ipc-type` feature**; the official
+  binaries include it.
+
+  `layout`/`variant` select the keyboard layout (default: your system's,
+  then `us`). `method` lists the ways to type a character, in your priority
+  order:
+
+  | method | how the character is typed |
+  |---|---|
+  | `keys` | the layout's own key, with Shift/AltGr when needed |
+  | `compose` | a dead-key sequence (`´` then `e` types `é`) |
+  | `unicode` | the `Ctrl+Shift+U` + codepoint sequence (GTK, Qt, Chromium, Electron) |
+
+  The default tries `keys,compose,unicode`. If none of your methods can type
+  a character, the command fails with `err` and the daemon keeps running.
+  Text is JSON, so newlines and any Unicode travel without escaping.
 
 Commands on a connection execute in order, and each reply follows execution.
 Execution failures return `err` without terminating the daemon; later commands
