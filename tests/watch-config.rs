@@ -4,6 +4,8 @@
 use crate::common::{assert_events, containsn, key_press, key_release, xremap_controller::XremapController};
 use evdev::KeyCode;
 use indoc::indoc;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::time::Instant;
 mod common;
 
@@ -169,6 +171,139 @@ pub fn e2e_config_watch_with_notifications() -> anyhow::Result<()> {
     assert!(containsn(2, &stdout, r#"["notify-send", "-a", "xremap", "Ready"]"#));
     assert!(containsn(1, &stdout, r#"["notify-send", "-a", "xremap", "Config error""#));
     assert!(containsn(1, &stdout, "Config Reloaded"));
+
+    Ok(())
+}
+
+#[test]
+pub fn e2e_config_file_deleted_and_created() -> anyhow::Result<()> {
+    // Many editors will delete and recreate the file when saving.
+    let mut ctrl = XremapController::builder()
+        // notify gives warnings.
+        .allow_stdio_errors(true)
+        .watch_config(indoc! {"
+          modmap:
+            - remap:
+                f12: key_1
+        "})?
+        .build()?;
+
+    // Old config remains in effect at delete.
+    std::fs::remove_file(&ctrl.get_config_file())?;
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
+    assert_events(
+        ctrl.fetch_until_key(KeyCode::KEY_1)?,
+        indoc! {"
+            1:1
+            1:0
+        "},
+    );
+
+    // Recreated file is used
+    std::fs::write(
+        &ctrl.get_config_file(),
+        indoc! {"
+          modmap:
+            - remap:
+                f12: key_2
+        "},
+    )?;
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
+    assert_events(
+        ctrl.fetch_until_key(KeyCode::KEY_2)?,
+        indoc! {"
+            2:1
+            2:0
+        "},
+    );
+
+    ctrl.kill()
+}
+
+#[test]
+pub fn e2e_config_file_appended() -> anyhow::Result<()> {
+    let mut ctrl = XremapController::builder().watch_config("")?.build()?;
+
+    writeln!(
+        OpenOptions::new()
+            .write(true)
+            .append(true)
+            .open(&ctrl.get_config_file())?,
+        indoc! {"
+          modmap:
+            - remap:
+                f12: key_1
+        "}
+    )?;
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
+    assert_events(
+        ctrl.fetch_until_key(KeyCode::KEY_1)?,
+        indoc! {"
+            1:1
+            1:0
+        "},
+    );
+
+    ctrl.kill()
+}
+
+#[test]
+pub fn e2e_rename_file_into_config_file() -> anyhow::Result<()> {
+    let mut ctrl = XremapController::builder().watch_config("")?.build()?;
+
+    std::fs::remove_file(&ctrl.get_config_file())?;
+    std::thread::sleep(std::time::Duration::from_millis(20));
+
+    let sibling = format!("{}.1", ctrl.get_config_file());
+    std::fs::write(
+        &sibling,
+        indoc! {"
+          modmap:
+            - remap:
+                f12: key_1
+        "},
+    )?;
+    std::thread::sleep(std::time::Duration::from_millis(20));
+
+    std::fs::rename(&sibling, ctrl.get_config_file())?;
+    std::thread::sleep(std::time::Duration::from_millis(20));
+
+    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
+    assert_events(
+        ctrl.fetch_until_key(KeyCode::KEY_1)?,
+        indoc! {"
+            1:1
+            1:0
+        "},
+    );
+
+    ctrl.kill()
+}
+
+#[test]
+pub fn e2e_changing_sibling_file_does_not_reload() -> anyhow::Result<()> {
+    let mut ctrl = XremapController::builder().watch_config("")?.build()?;
+
+    let sibling = format!("{}.1", ctrl.get_config_file());
+    let sibling2 = format!("{}.2", ctrl.get_config_file());
+
+    std::fs::write(&sibling, "irrelevant content")?;
+    std::thread::sleep(std::time::Duration::from_millis(100));
+
+    writeln!(OpenOptions::new().write(true).append(true).open(&sibling)?, "A new line!")?;
+    std::thread::sleep(std::time::Duration::from_millis(100));
+
+    std::fs::rename(&sibling, &sibling2)?;
+    std::thread::sleep(std::time::Duration::from_millis(100));
+
+    std::fs::remove_file(&sibling2)?;
+    std::thread::sleep(std::time::Duration::from_millis(100));
+
+    let stdout = ctrl.kill_for_output()?.stdout;
+    assert!(containsn(0, &stdout, "Config Reloaded"));
 
     Ok(())
 }
