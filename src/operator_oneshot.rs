@@ -141,7 +141,7 @@ impl ActiveOperator for ActiveOneshotOperator {
             State::Cancel => {
                 if key_event.key == self.key {
                     self.state = State::Done;
-                    OperatorAction::Done(vec![Event::ByPassLocal(device, KeyEvent::new(self.key, KeyValue::Release))])
+                    OperatorAction::Done(vec![Event::ByPassLocal(device, key_event.clone())])
                 } else {
                     OperatorAction::Unhandled
                 }
@@ -180,7 +180,7 @@ impl ActiveOperator for ActiveOneshotOperator {
             }
             State::Cancel => {
                 if key_event.key == self.key {
-                    OperatorAction::Partial(vec![Event::ByPassLocal(device, KeyEvent::new(self.key, KeyValue::Repeat))])
+                    OperatorAction::Partial(vec![Event::ByPassLocal(device, key_event.clone())])
                 } else {
                     OperatorAction::Unhandled
                 }

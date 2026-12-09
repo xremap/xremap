@@ -97,7 +97,7 @@ impl ActiveOperator for ActiveThrottleOperator {
                         self.on_press(device, key_event)
                     } else {
                         self.state = State::Done;
-                        OperatorAction::Done(vec![Event::key_event2(device, key_event.clone())])
+                        OperatorAction::Done(vec![Event::KeyEvent(device, key_event.clone())])
                     }
                 } else {
                     if key_event.key == self.key {
