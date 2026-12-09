@@ -8,6 +8,7 @@ use crate::device::{
 use crate::event::{Event, RelativeEvent};
 use crate::event_handler::EventHandler;
 use crate::ipc_server::{InjectScope, IpcCommand, IpcServer, KeyPhases};
+use crate::key_repeater::KeyRepeater;
 use crate::main_controller::MainController;
 use crate::platform::{ConfigWatcher, DeviceWatcher, ENODEV_EVDEV};
 use crate::plugin::{apply_plugin, Plugin};
@@ -278,6 +279,12 @@ pub fn xremap_cli(mut plugin: impl Plugin) -> anyhow::Result<()> {
         let timer = TimerFd::new(ClockId::CLOCK_MONOTONIC, TimerFlags::empty())?;
         let mut handler = EventHandler::new(timer, &config);
 
+        // Key repeat for devices that don't repeat keys (disabled unless `emulate_key_repeat` is set in the config)
+        let mut key_repeater = match &config.emulate_key_repeat {
+            Some(options) => Some(KeyRepeater::new(options)?),
+            None => None,
+        };
+
         let output_device = output_device(
             input_devices.values().next().map(InputDevice::bus_type),
             config.enable_wheel,
@@ -306,6 +313,7 @@ pub fn xremap_cli(mut plugin: impl Plugin) -> anyhow::Result<()> {
                 &mut config_watcher,
                 &mut ipc,
                 &timeout_manager,
+                &mut key_repeater,
                 &mut handler,
                 &mut dispatcher,
                 &config,
@@ -351,6 +359,10 @@ pub fn xremap_cli(mut plugin: impl Plugin) -> anyhow::Result<()> {
                     println!("Found a removed device: {:?}", device_info.name);
                     input_devices.retain(|path, _| device_info.path != *path);
 
+                    if let Some(key_repeater) = &mut key_repeater {
+                        key_repeater.on_device_removed(&device_info)?;
+                    }
+
                     if input_devices.is_empty() {
                         if watch_devices {
                             println!("No device was selected, but --watch is waiting for new devices.");
@@ -371,6 +383,7 @@ fn event_loop(
     config_watcher: &mut Option<ConfigWatcher>,
     ipc: &mut Option<IpcState>,
     timeout_manager: &Rc<TimeoutManager>,
+    key_repeater: &mut Option<KeyRepeater>,
     handler: &mut EventHandler,
     dispatcher: &mut ActionDispatcher,
     config: &Config,
@@ -382,8 +395,15 @@ fn event_loop(
     plugin: &mut impl Plugin,
 ) -> anyhow::Result<MainAction> {
     'event_loop: loop {
-        let readable_fds =
-            select_readable(input_devices.values(), &device_watcher, &config_watcher, ipc, &handler, &timeout_manager)?;
+        let readable_fds = select_readable(
+            input_devices.values(),
+            &device_watcher,
+            &config_watcher,
+            ipc,
+            &handler,
+            &timeout_manager,
+            key_repeater,
+        )?;
 
         if readable_fds.contains(&handler.as_fd().as_raw_fd()) {
             match handle_events(handler, dispatcher, &config, vec![Event::OverrideTimeout], mainctrl, plugin) {
@@ -409,9 +429,22 @@ fn event_loop(
             }
 
             if let Some(main_action) =
-                handle_input_events(input_device, handler, dispatcher, &config, mainctrl, plugin)?
+                handle_input_events(input_device, key_repeater, handler, dispatcher, &config, mainctrl, plugin)?
             {
                 return Ok(main_action);
+            }
+        }
+
+        // Key repeat comes after the input devices, so a release that's already waiting stops the repeat first.
+        if let Some(key_repeater) = key_repeater {
+            if readable_fds.contains(&key_repeater.as_fd().as_raw_fd()) {
+                if let Some(event) = key_repeater.on_timeout()? {
+                    match handle_events(handler, dispatcher, config, vec![event], mainctrl, plugin) {
+                        Ok(None) => {}
+                        Ok(Some(main_action)) => return Ok(main_action),
+                        Err(error) => println!("Error on key repeat: {error}"),
+                    };
+                }
             }
         }
 
@@ -445,11 +478,15 @@ fn select_readable<'a>(
     ipc: &Option<IpcState>,
     event_handler: &impl AsFd,
     timeout_manager: &Rc<TimeoutManager>,
+    key_repeater: &Option<KeyRepeater>,
 ) -> anyhow::Result<Vec<RawFd>> {
     let mut timeout = ipc.as_ref().and_then(|ipc| ipc.server.accept_retry_delay());
     let mut read_fds = FdSet::new();
     read_fds.insert(event_handler.as_fd());
     read_fds.insert(timeout_manager.as_fd());
+    if let Some(key_repeater) = key_repeater {
+        read_fds.insert(key_repeater.as_fd());
+    }
     for device in devices {
         read_fds.insert(device.as_fd());
     }
@@ -644,6 +681,7 @@ fn apply_send_key(
 
 fn handle_input_events(
     input_device: &mut InputDevice,
+    key_repeater: &mut Option<KeyRepeater>,
     handler: &mut EventHandler,
     dispatcher: &mut ActionDispatcher,
     config: &Config,
@@ -651,6 +689,7 @@ fn handle_input_events(
     plugin: &mut impl Plugin,
 ) -> anyhow::Result<Option<MainAction>> {
     let info = Rc::new(input_device.to_info());
+    let emits_repeat = input_device.emits_repeat();
     let events = match input_device.fetch_events() {
         Err(err) if err.raw_os_error() == Some(ENODEV_EVDEV) => {
             // The device doesn't exist anymore.
@@ -659,7 +698,17 @@ fn handle_input_events(
         events => events.context("Error fetching input events")?,
     };
 
-    let input_events = events.map(|e| Event::new(info.clone(), e)).collect();
+    let input_events: Vec<Event> = events.map(|e| Event::new(info.clone(), e)).collect();
+
+    // Devices that repeat keys themselves are left alone.
+    if let (Some(key_repeater), false) = (key_repeater, emits_repeat) {
+        for event in &input_events {
+            if let Event::KeyEvent(device, key_event) = event {
+                key_repeater.on_key_event(device, key_event)?;
+            }
+        }
+    }
+
     handle_events(handler, dispatcher, config, input_events, mainctrl, plugin)
 }
 

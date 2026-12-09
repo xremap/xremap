@@ -3,8 +3,8 @@
 When multiple config files are passed to xremap, list sections (`modmap`,
 `keymap`, `virtual_modifiers`) are concatenated across the files. Single-value
 options (`default_mode`, `keypress_delay_ms`, `throttle_ms`,
-`config_watch_debounce_ms`, `notifications`, `bypass`, `enable_wheel`) and the
-`ipc` section (per field) may live in any of the files. Matching the list
+`config_watch_debounce_ms`, `notifications`, `bypass`, `enable_wheel`,
+`emulate_key_repeat`) and the `ipc` section (per field) may live in any of the files. Matching the list
 sections, where earlier rules win, the first file that sets an option wins,
 and later files only fill options that no earlier file set: put generic
 defaults in later files and overrides in earlier ones.
@@ -204,3 +204,42 @@ with `inject: true` inject keys and sequenced pauses into a running instance.
 (`{ action: reload }`) or a restart, not on `{ action: reload_config }`.
 
 Since version 0.15.17.
+
+### emulate_key_repeat
+
+```yml
+emulate_key_repeat: true # Default is false
+# Rest of your config file
+```
+
+The delay before the first repeat and the interval between repeats can also be set:
+
+```yml
+emulate_key_repeat:
+  delay_ms: 250 # Default is `250`
+  interval_ms: 33 # Default is `33`
+```
+
+Emulate key repeat for keyboards that don't repeat held keys themselves.
+
+`keymap` presses and releases its actions right away, so a remap like `C-h: backspace` is only
+repeated while `C-h` is held because the keyboard sends repeat events. Some virtual keyboards
+never send them, for example those created by remote desktop or game streaming software,
+because the desktop is expected to repeat held keys. The result is that keys that aren't
+remapped in `keymap` are repeated, but keys that are remapped are only emitted once.
+
+With `emulate_key_repeat` will xremap generate the missing repeat events, the same way the kernel does it:
+The most recently pressed key is repeated until any key on the same device is released. The generated
+events are remapped like repeat events from a keyboard.
+
+Devices that send repeat events themselves aren't affected, and buttons are never repeated.
+`xremap --device-details` shows whether a device sends repeat events: It does when `REPEAT`
+is listed in its events. A device that sends repeat events without listing `REPEAT` is detected
+at its first repeat event, and is left alone from then on.
+
+Keys that are held through [IPC](reference_ipc.md) are not repeated.
+
+`emulate_key_repeat:` settings are read once at startup; changes take effect on a full reload
+(`{ action: reload }`) or a restart, not on `{ action: reload_config }` or `--watch=config`.
+
+Since version 0.15.21.
