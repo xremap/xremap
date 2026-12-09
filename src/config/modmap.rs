@@ -20,7 +20,7 @@ pub struct Modmap {
 #[serde(deny_unknown_fields)]
 pub struct ParseModmap {
     #[allow(dead_code)]
-    #[serde(default = "String::new")]
+    #[serde(default)]
     pub name: String,
     pub remap: HashMap<KeyWrapper, ParseModmapOperator>,
     pub application: Option<ApplicationMatch>,

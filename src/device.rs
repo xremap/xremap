@@ -156,6 +156,7 @@ impl InputDeviceInfo {
         if filter.starts_with("event") && self.path.file_name().expect("every device path has a file name") == filter {
             return true;
         }
+        // Vendor and/or product id
         if filter.starts_with("ids:") {
             let args = filter.split(':').collect::<Vec<&str>>();
             if args.len() == 3 {
