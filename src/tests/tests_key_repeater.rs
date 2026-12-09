@@ -151,10 +151,14 @@ fn test_timeout_is_ignored_when_key_pressed_after_timer_expired() {
 
 #[test]
 fn test_overdue_repeats_are_not_emitted_in_a_burst() {
-    let mut key_repeater = get_key_repeater();
+    // The interval is long, so the next repeat is far away when the timeouts are handled.
+    let delay = Duration::from_millis(20);
+    let interval = Duration::from_millis(400);
+    let mut key_repeater = KeyRepeater::new(&KeyRepeatOptions { delay, interval }).unwrap();
 
+    // Three repeats are due: After the delay, and after each of the two intervals.
     on_key_event(&mut key_repeater, Key::KEY_A, KeyValue::Press);
-    thread::sleep(DELAY + INTERVAL * 5);
+    thread::sleep(delay + interval * 2 + interval / 2);
 
     assert_eq!(on_timeout(&mut key_repeater).map(|(_, key)| key), Some(Key::KEY_A));
     assert_eq!(on_timeout(&mut key_repeater), None);
