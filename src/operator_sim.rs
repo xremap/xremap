@@ -1,6 +1,7 @@
 use crate::config::expmap_simkey::SimkeyDefinition;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, KeyValue};
+use crate::operator_cancel::ActiveCancelOperator;
 use crate::operators::{ActiveOperator, OperatorAction, StaticOperator};
 use crate::timeout_manager::TimeoutManager;
 use evdev::KeyCode as Key;
@@ -52,6 +53,7 @@ impl StaticOperator for SimOperator {
     fn get_active(&self, event: &Event, timeout_manager: &Rc<TimeoutManager>) -> Box<dyn ActiveOperator> {
         if let Err(err) = timeout_manager.set_timeout(self.definition.timeout) {
             error!("Failed to set_timeout: {err}");
+            return Box::new(ActiveCancelOperator {});
         }
 
         match event {
@@ -83,7 +85,7 @@ enum State {
 }
 
 #[derive(Debug)]
-pub struct ActiveSimOperator {
+struct ActiveSimOperator {
     definition: SimkeyDefinition,
     // Time of the first press
     start_inst: Instant,

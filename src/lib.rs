@@ -33,6 +33,7 @@ mod event_handler;
 mod ipc_server;
 mod main_controller;
 mod main_impl;
+mod operator_cancel;
 mod operator_double_tap;
 mod operator_handler;
 mod operator_oneshot;
