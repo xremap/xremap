@@ -159,7 +159,7 @@ enum CandidateState {
 struct Candidate {
     operator: Box<dyn ActiveOperator>,
     state: CandidateState,
-    unhandled: Vec<Event>,
+    output: Vec<Event>,
 }
 
 #[derive(Debug)]
@@ -203,12 +203,6 @@ fn process_event(
                 match right.pop() {
                     // Map the event with the operator to the right.
                     Some(mut operator) => match operator.on_event(&event) {
-                        OperatorAction::Undecided => {
-                            right.push(operator);
-                        }
-                        OperatorAction::Cancel => {
-                            unreachable!()
-                        }
                         OperatorAction::Unhandled => {
                             // Move operator one to the left
                             left.push(Node::Operator(operator));
@@ -223,6 +217,9 @@ fn process_event(
                         OperatorAction::Done(events) => {
                             // Implicitly drops operator
                             unhandled_back_to_stack(events, &mut left);
+                        }
+                        OperatorAction::Undecided | OperatorAction::Cancel => {
+                            unreachable!()
                         }
                     },
 
@@ -258,7 +255,7 @@ fn process_event(
                     right.push(candidate.operator);
                 }
 
-                unhandled_back_to_stack(candidate.unhandled, &mut left);
+                unhandled_back_to_stack(candidate.output, &mut left);
             }
 
             Some(Node::CandidatesCanceled) => {
@@ -301,12 +298,12 @@ fn try_candidates(event: Event, left: &mut Vec<Node>, candidates: &mut Candidate
                     if !matches!(event, Event::Tick) {
                         todo!()
                     }
-                    candidate.unhandled.push(event.clone());
+                    candidate.output.push(event.clone());
 
                     left.push(Node::CandidateChosen(usize));
                     return;
                 } else {
-                    candidate.unhandled.push(event.clone());
+                    candidate.output.push(event.clone());
                 }
             }
             CandidateState::Matching => {
@@ -318,7 +315,7 @@ fn try_candidates(event: Event, left: &mut Vec<Node>, candidates: &mut Candidate
                         candidate.state = CandidateState::Canceled;
                     }
                     OperatorAction::Unhandled => {
-                        candidate.unhandled.push(event.clone());
+                        candidate.output.push(event.clone());
 
                         if first {
                             left.push(Node::CandidateChosen(usize));
@@ -326,7 +323,7 @@ fn try_candidates(event: Event, left: &mut Vec<Node>, candidates: &mut Candidate
                         }
                     }
                     OperatorAction::Partial(events) => {
-                        candidate.unhandled.extend(events);
+                        candidate.output.extend(events);
 
                         if first {
                             left.push(Node::CandidateChosen(usize));
@@ -334,7 +331,7 @@ fn try_candidates(event: Event, left: &mut Vec<Node>, candidates: &mut Candidate
                         }
                     }
                     OperatorAction::Done(events) => {
-                        candidate.unhandled.extend(events);
+                        candidate.output.extend(events);
                         candidate.state = CandidateState::Done;
 
                         if first {
@@ -406,7 +403,7 @@ fn static_lookup(
                 .map(|entry| Candidate {
                     operator: entry.operator.get_active(&event, timeout_manager),
                     state: CandidateState::Matching,
-                    unhandled: vec![],
+                    output: vec![],
                 })
                 .collect();
 
