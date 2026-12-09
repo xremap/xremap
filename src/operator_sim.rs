@@ -29,23 +29,8 @@ pub struct SimOperator {
 }
 
 impl SimOperator {
-    pub fn get_ops(definition: SimkeyDefinition) -> Vec<(Key, Box<dyn StaticOperator>)> {
-        if definition.keys.len() < 2 {
-            panic!("There must be at least two keys for a chord.");
-        }
-
-        // Needs a definition for each start_key.
-        definition
-            .keys
-            .iter()
-            .map(|&key| {
-                let operator: Box<dyn StaticOperator> = Box::new(SimOperator {
-                    definition: definition.clone(),
-                });
-
-                (key, operator)
-            })
-            .collect()
+    pub fn get_ops(definition: SimkeyDefinition) -> Box<dyn StaticOperator> {
+        Box::new(SimOperator { definition })
     }
 }
 

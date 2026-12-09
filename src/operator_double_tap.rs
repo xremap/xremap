@@ -15,13 +15,8 @@ pub struct DoubleTapOperator {
 }
 
 impl DoubleTapOperator {
-    pub fn get_ops(key: Key, definition: DoubleTapDefinition) -> Vec<(Key, Box<dyn StaticOperator>)> {
-        vec![(
-            key.clone(),
-            Box::new(DoubleTapOperator {
-                definition: definition.clone(),
-            }),
-        )]
+    pub fn get_ops(definition: DoubleTapDefinition) -> Box<dyn StaticOperator> {
+        Box::new(DoubleTapOperator { definition })
     }
 }
 
