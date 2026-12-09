@@ -11,7 +11,7 @@ pub use evdev::KeyCode;
 pub mod private {
     pub use crate::device::{select_input_devices, SEPARATOR};
     pub use crate::platform::{ENODEV_EVDEV, ENODEV_UNGRAB};
-    pub use crate::util::{until, until_value};
+    pub use crate::util::{until, until_result};
 }
 
 // Modules
