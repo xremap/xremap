@@ -1,8 +1,8 @@
 use crate::config::application::ApplicationMatch;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent};
-use crate::event_handler::{PRESS, RELEASE, REPEAT};
 use crate::timeout_manager::TimeoutManager;
+use crate::KeyValue;
 use std::fmt::Debug;
 use std::rc::Rc;
 
@@ -30,18 +30,11 @@ pub trait ActiveOperator: Debug {
     /// Either implement this method, or each of the methods called by this one.
     fn on_event(&mut self, event: &Event) -> OperatorAction {
         match event {
-            Event::KeyEvent(device, key_event) => {
-                if key_event.value() == PRESS {
-                    self.on_press(device.clone(), key_event)
-                } else if key_event.value() == RELEASE {
-                    self.on_release(device.clone(), key_event)
-                } else if key_event.value() == REPEAT {
-                    self.on_repeat(device.clone(), key_event)
-                } else {
-                    // Invalid
-                    OperatorAction::Unhandled
-                }
-            }
+            Event::KeyEvent(device, key_event) => match key_event.value {
+                KeyValue::Press => self.on_press(device.clone(), key_event),
+                KeyValue::Release => self.on_release(device.clone(), key_event),
+                KeyValue::Repeat => self.on_repeat(device.clone(), key_event),
+            },
             Event::Tick => self.on_tick(),
             _ => self.on_other(event),
         }

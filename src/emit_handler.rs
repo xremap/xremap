@@ -1,5 +1,6 @@
 use crate::event::{Event, KeyEvent};
-use crate::event_handler::{MODIFIER_KEYS, PRESS, RELEASE, REPEAT};
+use crate::event_handler::MODIFIER_KEYS;
+use crate::KeyValue;
 use evdev::KeyCode as Key;
 use log::warn;
 
@@ -62,30 +63,32 @@ impl EmitHandler {
 
 fn update_modifier_state(modifiers: &mut Vec<Key>, event: &Event) {
     if let Event::KeyEvent(_, key_event) = event {
-        let key = Key(key_event.code());
+        let key = key_event.key;
 
         if !MODIFIER_KEYS.contains(&key) {
             return;
         }
 
-        if key_event.value() == PRESS {
-            if modifiers.contains(&key) {
-                warn!("Pressed key pressed again: {:?}", key);
-            } else {
-                modifiers.push(key);
+        match key_event.value {
+            KeyValue::Press => {
+                if modifiers.contains(&key) {
+                    warn!("Pressed key pressed again: {:?}", key);
+                } else {
+                    modifiers.push(key);
+                }
             }
-        } else if key_event.value() == RELEASE {
-            if !modifiers.contains(&key) {
-                warn!("Non-pressed key is released: {:?}", key);
-            } else {
-                modifiers.retain(|&x| x != key);
+            KeyValue::Release => {
+                if !modifiers.contains(&key) {
+                    warn!("Non-pressed key is released: {:?}", key);
+                } else {
+                    modifiers.retain(|&x| x != key);
+                }
             }
-        } else if key_event.value() == REPEAT {
-            if !modifiers.contains(&key) {
-                warn!("Non-pressed key is repeated: {:?}", key);
+            KeyValue::Repeat => {
+                if !modifiers.contains(&key) {
+                    warn!("Non-pressed key is repeated: {:?}", key);
+                }
             }
-        } else {
-            // Ignore invalid
         };
     }
 }
