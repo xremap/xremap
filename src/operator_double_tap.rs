@@ -76,7 +76,7 @@ impl ActiveOperator for ActiveDoubleTapOperator {
                 self.state = State::Pressed;
                 OperatorAction::Undecided
             }
-            State::Pressed | State::Emitted if self.key == key_event.key => {
+            State::Pressed if self.key == key_event.key => {
                 // Spurious
                 OperatorAction::Undecided
             }
@@ -89,6 +89,10 @@ impl ActiveOperator for ActiveDoubleTapOperator {
                 self.state = State::Emitted;
 
                 OperatorAction::Partial(events)
+            }
+            State::Emitted if self.key == key_event.key => {
+                // Spurious
+                OperatorAction::Partial(vec![])
             }
             // Buffer events when matching
             State::Pressed | State::Tapped => {
