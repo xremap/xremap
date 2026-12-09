@@ -12,6 +12,9 @@ mod common;
 
 // The virtual input device used by the tests doesn't emit repeat events itself.
 
+// Time for xremap to handle the last events, before the output is fetched.
+const SETTLE: Duration = Duration::from_millis(100);
+
 fn count_key_events(events: &[InputEvent], key: Key, value: i32) -> usize {
     events
         .iter()
@@ -60,6 +63,7 @@ fn e2e_keymap_action_is_repeated_while_held() -> Result<()> {
     ctrl.emit_events(&vec![key_press(Key::KEY_KP7)])?;
     thread::sleep(Duration::from_millis(300));
     ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
+    thread::sleep(SETTLE);
 
     let events = ctrl.fetch()?;
 
@@ -75,6 +79,8 @@ fn e2e_keymap_action_is_repeated_while_held() -> Result<()> {
     ctrl.kill()
 }
 
+// FreeBSD drops repeat events on devices that don't declare `EV_REP`, like xremap's output device.
+#[cfg(target_os = "linux")]
 #[test]
 fn e2e_key_without_remap_is_repeated_while_held() -> Result<()> {
     let mut ctrl = XremapController::builder()
@@ -88,6 +94,7 @@ fn e2e_key_without_remap_is_repeated_while_held() -> Result<()> {
     ctrl.emit_events(&vec![key_press(Key::KEY_KP7)])?;
     thread::sleep(Duration::from_millis(300));
     ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
+    thread::sleep(SETTLE);
 
     let events = ctrl.fetch()?;
 
@@ -131,6 +138,8 @@ fn e2e_released_key_is_not_repeated_after_slow_action() -> Result<()> {
     ctrl.kill()
 }
 
+// Only possible on Linux, because FreeBSD drops repeat events on devices that don't declare `EV_REP`.
+#[cfg(target_os = "linux")]
 #[test]
 fn e2e_device_that_repeats_by_itself_is_not_repeated_twice() -> Result<()> {
     // A device can send repeat events without declaring it, e.g. the output device of a key remapper.
@@ -150,6 +159,7 @@ fn e2e_device_that_repeats_by_itself_is_not_repeated_twice() -> Result<()> {
     ctrl.emit_events(&vec![key_press(Key::KEY_KP7), repeat])?;
     thread::sleep(Duration::from_millis(300));
     ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
+    thread::sleep(SETTLE);
 
     assert_events(
         ctrl.fetch()?,
