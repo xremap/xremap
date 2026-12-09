@@ -251,8 +251,7 @@ impl Typist {
 
         let keymap = self
             .keymap(&layout, &variant)?
-            .ok_or_else(|| format!("cannot compile XKB keymap for layout '{layout}'"))?
-            .clone();
+            .ok_or_else(|| format!("cannot compile XKB keymap for layout '{layout}'"))?;
         let mut combos = Vec::with_capacity(text.chars().count());
         for ch in text.chars() {
             // Newline and tab are dedicated keys on every layout.
@@ -311,10 +310,6 @@ impl Keymap {
             .collect();
         Err(format!("cannot type {ch:?} with methods '{}'", names.join(",")))
     }
-}
-
-fn unicode_error(ch: char) -> String {
-    format!("cannot type {ch:?}: the layout has no key for it and the Ctrl+Shift+U sequence is not available")
 }
 
 impl Keymap {
