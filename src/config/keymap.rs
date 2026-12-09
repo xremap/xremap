@@ -9,12 +9,11 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 use std::collections::HashMap;
 
-// Config interface
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Keymap {
     #[allow(dead_code)]
-    #[serde(default = "String::new")]
+    #[serde(default)]
     pub name: String,
     pub remap: IndexMap<ParseCombo, VectorOrSingleOrNull<ParseKeymapAction>>,
     pub application: Option<ApplicationMatch>,
