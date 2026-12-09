@@ -12,8 +12,8 @@ mod common;
 
 // The virtual input device used by the tests doesn't emit repeat events itself.
 
-// Time for xremap to handle the last events, before the output is fetched.
-const SETTLE: Duration = Duration::from_millis(100);
+// The tests keep the number of events low: The output isn't read while a key is held,
+// and FreeBSD drops events when more than a few dozen are waiting.
 
 fn count_key_events(events: &[InputEvent], key: Key, value: i32) -> usize {
     events
@@ -53,7 +53,7 @@ fn e2e_keymap_action_is_repeated_while_held() -> Result<()> {
         .config(indoc! {"
                 emulate_key_repeat:
                     delay_ms: 50
-                    interval_ms: 10
+                    interval_ms: 80
                 keymap:
                     - remap:
                         kp7: key_3
@@ -63,13 +63,13 @@ fn e2e_keymap_action_is_repeated_while_held() -> Result<()> {
     ctrl.emit_events(&vec![key_press(Key::KEY_KP7)])?;
     thread::sleep(Duration::from_millis(300));
     ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
-    thread::sleep(SETTLE);
 
     let events = ctrl.fetch()?;
 
     // The exact number depends on timing, so only check that it clearly repeated.
     let presses = count_key_events(&events, Key::KEY_3, 1);
-    assert!(presses >= 5, "Expected the action to repeat, but it was pressed {presses} time(s)");
+    assert!(presses >= 3, "Expected the action to repeat, but it was pressed {presses} time(s)");
+    assert!(presses <= 6, "Expected the action to follow the interval, but it was pressed {presses} time(s)");
     assert_eq!(presses, count_key_events(&events, Key::KEY_3, 0));
 
     // Nothing is repeated after release.
@@ -87,19 +87,18 @@ fn e2e_key_without_remap_is_repeated_while_held() -> Result<()> {
         .config(indoc! {"
                 emulate_key_repeat:
                     delay_ms: 50
-                    interval_ms: 10
+                    interval_ms: 80
                 "})?
         .build()?;
 
     ctrl.emit_events(&vec![key_press(Key::KEY_KP7)])?;
     thread::sleep(Duration::from_millis(300));
     ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
-    thread::sleep(SETTLE);
 
     let events = ctrl.fetch()?;
 
     assert_eq!(count_key_events(&events, Key::KEY_KP7, 1), 1);
-    assert!(count_key_events(&events, Key::KEY_KP7, 2) >= 5, "Expected repeat events");
+    assert!(count_key_events(&events, Key::KEY_KP7, 2) >= 2, "Expected repeat events");
     assert_eq!(count_key_events(&events, Key::KEY_KP7, 0), 1);
 
     ctrl.kill()
@@ -159,7 +158,6 @@ fn e2e_device_that_repeats_by_itself_is_not_repeated_twice() -> Result<()> {
     ctrl.emit_events(&vec![key_press(Key::KEY_KP7), repeat])?;
     thread::sleep(Duration::from_millis(300));
     ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
-    thread::sleep(SETTLE);
 
     assert_events(
         ctrl.fetch()?,
