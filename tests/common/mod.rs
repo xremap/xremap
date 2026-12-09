@@ -13,7 +13,7 @@ use std::iter::repeat_with;
 use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::time::Duration;
-use xremap::private::{until, until_value, ENODEV_EVDEV};
+use xremap::private::{until, until_result, ENODEV_EVDEV};
 
 pub fn key_click(key: KeyCode) -> Vec<InputEvent> {
     vec![key_press(key), key_release(key)]
@@ -85,8 +85,8 @@ pub fn get_virtual_device(name: impl Into<String>) -> anyhow::Result<VirtualDevi
 }
 
 pub fn wait_for_device(name: &str) -> anyhow::Result<(PathBuf, Device)> {
-    until_value(
-        || evdev::enumerate().find(|(_, device)| name == device.name().unwrap_or_default()),
+    until_result(
+        || Ok(evdev::enumerate().find(|(_, device)| name == device.name().unwrap_or_default())),
         Duration::from_secs(1),
         &format!("Timed out waiting for device: {name}"),
     )
