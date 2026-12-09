@@ -4,13 +4,13 @@ use crate::config::expmap_operator::ExpmapOperator;
 use crate::config::Config;
 use crate::emit_handler::EmitHandler;
 use crate::event::Event;
-use crate::event_handler::PRESS;
 use crate::operator_double_tap::DoubleTapOperator;
 use crate::operator_oneshot::OneshotOperator;
 use crate::operator_sim::SimOperator;
 use crate::operator_throttle::ThrottleOperator;
 use crate::operators::{ActiveOperator, OperatorAction, OperatorEntry, StaticOperator};
 use crate::timeout_manager::TimeoutManager;
+use crate::KeyValue;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -376,7 +376,7 @@ fn static_lookup(
         }
     };
 
-    if key_event.value() != PRESS {
+    if !matches!(key_event.value, KeyValue::Press) {
         emit.push(Event::KeyEvent(device.clone(), key_event.clone()));
         return;
     }
