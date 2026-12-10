@@ -86,6 +86,25 @@ pub enum ClientCommand {
     /// Move the pointer by X/Y units (REL_X / REL_Y). Requires `ipc.inject`.
     #[serde(rename = "mousemove")]
     Mousemove { x: i32, y: i32 },
+    /// Write text to the clipboard and send a paste combo. Requires `ipc.inject`.
+    Paste {
+        /// Combo that pastes from the clipboard (default: ctrl+v).
+        #[arg(long, value_name = "COMBO")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        paste: Option<String>,
+        /// Restore the previous clipboard contents after pasting.
+        #[arg(long)]
+        #[serde(default)]
+        restore: bool,
+        /// Read the text from stdin instead of the arguments.
+        #[arg(long, conflicts_with = "text")]
+        #[serde(skip)]
+        stdin: bool,
+        /// Text to put on the clipboard; words are joined with single spaces.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, value_name = "TEXT")]
+        #[serde(serialize_with = "join_text_words", deserialize_with = "text_words_from_string")]
+        text: Vec<String>,
+    },
     /// Type text using the keyboard layout. Requires `ipc.inject` and the
     /// daemon to be built with the `ipc-type` feature.
     Type {
@@ -158,6 +177,26 @@ pub fn run(command: ClientCommand, socket: Option<PathBuf>) -> anyhow::Result<()
     // `type --stdin` reads the text here; JSON strings carry newlines, so no
     // protocol-level escaping is needed.
     let command = match command {
+        ClientCommand::Paste {
+            paste,
+            restore,
+            stdin,
+            text,
+        } => {
+            let text = if stdin {
+                vec![normalize_newlines(&read_stdin_text()?)]
+            } else if text.is_empty() {
+                anyhow::bail!("missing TEXT (or use --stdin)");
+            } else {
+                text
+            };
+            ClientCommand::Paste {
+                paste,
+                restore,
+                stdin: false,
+                text,
+            }
+        }
         ClientCommand::Type {
             layout,
             variant,
@@ -259,6 +298,16 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&ClientCommand::Mousemove { x: 4, y: -4 }).unwrap(),
             r#"{"command":"mousemove","x":4,"y":-4}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ClientCommand::Paste {
+                paste: None,
+                restore: true,
+                stdin: false,
+                text: vec!["hello world".to_string()]
+            })
+            .unwrap(),
+            r#"{"command":"paste","restore":true,"text":"hello world"}"#
         );
         assert_eq!(
             serde_json::to_string(&ClientCommand::Type {

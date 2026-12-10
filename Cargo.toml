@@ -36,6 +36,7 @@ indexmap = { version = "2.14.0", features = ["serde"] }
 xkbcommon = { version = "0.9", default-features = false, optional = true }
 yaml_serde = "0.10.7"
 zbus = { version = "6.6.0", optional = true }
+arboard = { version = "3.7.0", default-features = false }
 
 
 [dev-dependencies]

@@ -30,7 +30,7 @@ pub struct XremapBuilder {
     validate_config_: bool,
     config_file: Option<String>,
     free_form: Vec<String>,
-    env_var: Option<(String, String)>,
+    env_vars: Vec<(String, String)>,
     controller_logging: bool,
     ipc_path: Option<String>,
     ipc_inject: bool,
@@ -52,7 +52,7 @@ impl XremapBuilder {
             validate_config_: false,
             config_file: Some("tests/common/config-test.yml".to_string()),
             free_form: vec![],
-            env_var: None,
+            env_vars: vec![],
             controller_logging: true,
             ipc_path: None,
             ipc_inject: false,
@@ -145,7 +145,7 @@ ipc:
     }
 
     pub fn env_var(&mut self, name: &str, value: &str) -> &mut Self {
-        self.env_var = Some((name.to_string(), value.to_string()));
+        self.env_vars.push((name.to_string(), value.to_string()));
         self
     }
 
@@ -266,7 +266,7 @@ impl XremapController {
             builder.arg("--ignore").arg(ignore_device);
         }
 
-        if let Some((name, value)) = &def.env_var {
+        for (name, value) in &def.env_vars {
             builder.env(name, value);
         }
 

@@ -289,3 +289,39 @@ pub fn e2e_ipc_type_requires_the_feature() -> anyhow::Result<()> {
     );
     ctrl.kill()
 }
+
+#[test]
+pub fn e2e_ipc_paste_validation() -> anyhow::Result<()> {
+    // Failing clipboard helpers keep the error deterministic without touching
+    // the real clipboard or pasting into the session.
+    let helpers = std::env::temp_dir().join(format!("xremap-ipc-helpers-{}", fastrand::u64(..)));
+    std::fs::create_dir_all(&helpers)?;
+    for name in ["wl-copy", "xsel", "xclip"] {
+        let helper = helpers.join(name);
+        std::fs::write(&helper, "#!/bin/sh\nexit 1\n")?;
+        std::fs::set_permissions(&helper, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    }
+    let ctrl = XremapController::builder()
+        .ipc_inject(true)
+        .env_var("XREMAP_TEST_NO_ARBOARD", "1")
+        .env_var("PATH", &helpers.to_string_lossy())
+        .config_with_ipc(&indoc! {"
+            keymap:
+                - remap:
+                    f12: { action: exit }
+            ",
+        })?
+        .build()?;
+
+    assert_eq!("err paste requires text\n", ctrl.ipc_client_failure(vec!["paste", ""])?);
+    assert_eq!(
+        "err invalid paste combo: unknown modifier: nope\n",
+        ctrl.ipc_client_failure(vec!["paste", "--paste", "nope+hi", "hi"])?
+    );
+    let failure = ctrl.ipc_client_failure(vec!["paste", "hi"])?;
+    assert!(failure.starts_with("err failed to write clipboard: "), "{failure:?}");
+    // The daemon keeps serving after the command-local error.
+    assert_eq!("pong\n", ctrl.ipc_client(vec!["ping"])?);
+    std::fs::remove_dir_all(&helpers).ok();
+    ctrl.kill()
+}
