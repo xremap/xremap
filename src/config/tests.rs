@@ -1,6 +1,7 @@
 use crate::config::{load_configs, load_first_config, Config, ConfigFiletype, IpcOptions};
 use indoc::indoc;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 #[test]
 fn test_yaml_modmap_basic() {
@@ -737,7 +738,88 @@ fn test_load_configs_first_scalar_setting_wins() {
     let config = load_configs(&[PathBuf::from(&first), PathBuf::from(&second)]).unwrap();
     assert_eq!(config.keypress_delay_ms, 30);
 
+    // A section option follows the same rule as a whole.
+    std::fs::write(&first, "emulate_key_repeat: { delay_ms: 100 }\n").unwrap();
+    std::fs::write(&second, "emulate_key_repeat: { delay_ms: 300, interval_ms: 10 }\n").unwrap();
+    let config = load_configs(&[PathBuf::from(&first), PathBuf::from(&second)]).unwrap();
+    let key_repeat = config.emulate_key_repeat.unwrap();
+    assert_eq!(key_repeat.delay, Duration::from_millis(100));
+    assert_eq!(key_repeat.interval, Duration::from_millis(33));
+
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn test_emulate_key_repeat_disabled_by_default() {
+    let config = Config::new_from_str("keymap: []").unwrap();
+    assert!(config.emulate_key_repeat.is_none());
+
+    let config = Config::new_from_str("emulate_key_repeat: false").unwrap();
+    assert!(config.emulate_key_repeat.is_none());
+}
+
+#[test]
+fn test_emulate_key_repeat_defaults() {
+    let config = Config::new_from_str("emulate_key_repeat: true").unwrap();
+    let options = config.emulate_key_repeat.expect("key repeat should be enabled");
+    assert_eq!(options.delay, Duration::from_millis(250));
+    assert_eq!(options.interval, Duration::from_millis(33));
+}
+
+#[test]
+fn test_emulate_key_repeat_explicit() {
+    let config = Config::new_from_str(indoc! {"
+        emulate_key_repeat:
+          delay_ms: 200
+          interval_ms: 12
+        "})
+    .unwrap();
+    let options = config.emulate_key_repeat.expect("key repeat should be enabled");
+    assert_eq!(options.delay, Duration::from_millis(200));
+    assert_eq!(options.interval, Duration::from_millis(12));
+
+    // Each option has its own default.
+    let config = Config::new_from_str(indoc! {"
+        emulate_key_repeat:
+          interval_ms: 12
+        "})
+    .unwrap();
+    let options = config.emulate_key_repeat.expect("key repeat should be enabled");
+    assert_eq!(options.delay, Duration::from_millis(250));
+    assert_eq!(options.interval, Duration::from_millis(12));
+}
+
+#[test]
+fn test_emulate_key_repeat_rejects_zero() {
+    assert_invalid_config(
+        indoc! {"
+        emulate_key_repeat:
+          interval_ms: 0
+        "},
+        "emulate_key_repeat: delay_ms and interval_ms must be greater than 0",
+    );
+    assert_invalid_config(
+        indoc! {"
+        emulate_key_repeat:
+          delay_ms: 0
+        "},
+        "emulate_key_repeat: delay_ms and interval_ms must be greater than 0",
+    );
+}
+
+#[test]
+fn test_emulate_key_repeat_rejects_unknown_option() {
+    assert_invalid_config(
+        indoc! {"
+        emulate_key_repeat:
+          delay: 200
+        "},
+        "emulate_key_repeat: unknown field `delay`, expected `delay_ms` or `interval_ms` at line 2 column 3",
+    );
+    assert_invalid_config(
+        "emulate_key_repeat: 200",
+        "emulate_key_repeat: invalid type: integer `200`, expected true, false or a map with delay_ms and interval_ms at line 1 column 21",
+    );
 }
 
 #[test]

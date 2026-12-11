@@ -29,10 +29,13 @@ use crate::config::validation::validate_config_file;
 use crate::event_handler::DISGUISED_EVENT_OFFSETTER;
 use crate::event_handler::MODIFIER_KEYS;
 use evdev::KeyCode as Key;
-use serde::{de::IgnoredAny, Deserialize, Deserializer};
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::{error, fs};
+use std::time::Duration;
+use std::{error, fmt, fs};
 
 #[derive(Debug)]
 pub struct Config {
@@ -48,12 +51,17 @@ pub struct Config {
     pub enable_wheel: bool,
     pub bypass: ConfigBool,
     pub ipc: Option<IpcOptions>,
+    pub emulate_key_repeat: Option<KeyRepeatOptions>,
 }
 
 impl Config {
     pub fn new(config: ParseConfig) -> Result<Config, Box<dyn error::Error>> {
         validate_config_file(&config)?;
         let bypass = ConfigBool(config.bypass.unwrap_or(false));
+        let emulate_key_repeat = match config.emulate_key_repeat {
+            Some(emulate_key_repeat) => emulate_key_repeat.finish()?,
+            None => None,
+        };
 
         Ok(Self {
             experimental_map: config.experimental_map,
@@ -68,6 +76,7 @@ impl Config {
             enable_wheel: config.enable_wheel.unwrap_or(true),
             bypass,
             ipc: config.ipc.and_then(|ipc| ipc.finish()),
+            emulate_key_repeat,
         })
     }
 
@@ -119,6 +128,91 @@ pub struct ParseConfig {
 
     #[serde(default)]
     pub ipc: Option<ParseIpc>,
+
+    #[serde(default)]
+    pub emulate_key_repeat: Option<ParseEmulateKeyRepeat>,
+}
+
+// The delay and interval the kernel uses for its own software key repeat.
+const DEFAULT_KEY_REPEAT_DELAY_MS: u64 = 250;
+const DEFAULT_KEY_REPEAT_INTERVAL_MS: u64 = 33;
+
+#[derive(Debug, PartialEq)]
+pub enum ParseEmulateKeyRepeat {
+    Bool(bool),
+    Options(ParseEmulateKeyRepeatOptions),
+}
+
+// Not `#[serde(untagged)]`, because that hides which option is wrong.
+impl<'de> Deserialize<'de> for ParseEmulateKeyRepeat {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct EmulateKeyRepeatVisitor;
+
+        impl<'de> Visitor<'de> for EmulateKeyRepeatVisitor {
+            type Value = ParseEmulateKeyRepeat;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("true, false or a map with delay_ms and interval_ms")
+            }
+
+            fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
+                Ok(ParseEmulateKeyRepeat::Bool(value))
+            }
+
+            fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                ParseEmulateKeyRepeatOptions::deserialize(MapAccessDeserializer::new(map))
+                    .map(ParseEmulateKeyRepeat::Options)
+            }
+        }
+
+        deserializer.deserialize_any(EmulateKeyRepeatVisitor)
+    }
+}
+
+#[derive(Deserialize, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ParseEmulateKeyRepeatOptions {
+    #[serde(default)]
+    pub delay_ms: Option<u64>,
+    #[serde(default)]
+    pub interval_ms: Option<u64>,
+}
+
+/// Resolved options for emulating key repeat on devices that don't repeat keys themselves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyRepeatOptions {
+    /// Time from a key is pressed until the first repeat.
+    pub delay: Duration,
+    /// Time between the following repeats.
+    pub interval: Duration,
+}
+
+impl ParseEmulateKeyRepeat {
+    pub fn finish(self) -> Result<Option<KeyRepeatOptions>, Box<dyn error::Error>> {
+        let (delay_ms, interval_ms) = match self {
+            // `emulate_key_repeat: false` explicitly disables it.
+            ParseEmulateKeyRepeat::Bool(false) => return Ok(None),
+            ParseEmulateKeyRepeat::Bool(true) => (None, None),
+            ParseEmulateKeyRepeat::Options(options) => (options.delay_ms, options.interval_ms),
+        };
+        let delay_ms = delay_ms.unwrap_or(DEFAULT_KEY_REPEAT_DELAY_MS);
+        let interval_ms = interval_ms.unwrap_or(DEFAULT_KEY_REPEAT_INTERVAL_MS);
+
+        if delay_ms == 0 || interval_ms == 0 {
+            return Err("emulate_key_repeat: delay_ms and interval_ms must be greater than 0".into());
+        }
+
+        Ok(Some(KeyRepeatOptions {
+            delay: Duration::from_millis(delay_ms),
+            interval: Duration::from_millis(interval_ms),
+        }))
+    }
 }
 
 #[derive(Deserialize, Debug, PartialEq)]
@@ -217,6 +311,7 @@ pub fn load_configs(filenames: &[PathBuf]) -> Result<Config, Box<dyn error::Erro
             notifications,
             bypass,
             enable_wheel,
+            emulate_key_repeat,
         );
         // The `ipc` section follows the same first-wins rule as the
         // single-value options, per field: a later file may fill `socket`
