@@ -82,15 +82,15 @@ impl Config {
 #[serde(deny_unknown_fields)]
 pub struct ParseConfig {
     // Config interface
-    #[serde(default = "Vec::new")]
+    #[serde(default)]
     pub experimental_map: Vec<Expmap>,
-    #[serde(default = "Vec::new")]
+    #[serde(default)]
     pub modmap: Vec<ParseModmap>,
-    #[serde(default = "Vec::new")]
+    #[serde(default)]
     pub keymap: Vec<Keymap>,
     #[serde(default)]
     pub default_mode: Option<String>,
-    #[serde(deserialize_with = "deserialize_virtual_modifier", default = "Vec::new")]
+    #[serde(default, deserialize_with = "deserialize_virtual_modifier")]
     pub virtual_modifiers: Vec<Key>,
     #[serde(default)]
     pub keypress_delay_ms: Option<u64>,

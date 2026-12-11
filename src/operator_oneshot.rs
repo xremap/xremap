@@ -10,21 +10,20 @@ use std::vec;
 
 #[derive(Debug, Clone)]
 pub struct OneshotOperator {
-    key: Key,
     actions: ExpmapActions,
 }
 
 impl OneshotOperator {
-    pub fn get_ops(key: Key, actions: ExpmapActions) -> Vec<(Key, Box<dyn StaticOperator>)> {
-        vec![(key, Box::new(OneshotOperator { key, actions }))]
+    pub fn get_ops(actions: ExpmapActions) -> Box<dyn StaticOperator> {
+        Box::new(OneshotOperator { actions })
     }
 }
 
 impl StaticOperator for OneshotOperator {
     fn get_active(&self, event: &Event, _: &Rc<TimeoutManager>) -> Box<dyn ActiveOperator> {
         match event {
-            Event::KeyEvent(_, _) => Box::new(ActiveOneshotOperator {
-                key: self.key,
+            Event::KeyEvent(_, key_event) => Box::new(ActiveOneshotOperator {
+                key: key_event.key,
                 actions: self.actions.clone(),
                 state: State::New,
             }),
@@ -50,7 +49,7 @@ enum State {
 }
 
 #[derive(Debug)]
-pub struct ActiveOneshotOperator {
+struct ActiveOneshotOperator {
     key: Key,
     actions: ExpmapActions,
     state: State,
@@ -142,7 +141,7 @@ impl ActiveOperator for ActiveOneshotOperator {
             State::Cancel => {
                 if key_event.key == self.key {
                     self.state = State::Done;
-                    OperatorAction::Done(vec![Event::ByPassLocal(device, KeyEvent::new(self.key, KeyValue::Release))])
+                    OperatorAction::Done(vec![Event::ByPassLocal(device, key_event.clone())])
                 } else {
                     OperatorAction::Unhandled
                 }
@@ -181,7 +180,7 @@ impl ActiveOperator for ActiveOneshotOperator {
             }
             State::Cancel => {
                 if key_event.key == self.key {
-                    OperatorAction::Partial(vec![Event::ByPassLocal(device, KeyEvent::new(self.key, KeyValue::Repeat))])
+                    OperatorAction::Partial(vec![Event::ByPassLocal(device, key_event.clone())])
                 } else {
                     OperatorAction::Unhandled
                 }

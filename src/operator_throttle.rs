@@ -12,24 +12,23 @@ use std::vec;
 
 #[derive(Debug, Clone)]
 pub struct ThrottleOperator {
-    key: Key,
     definition: ThrottleDefinition,
 }
 
 impl ThrottleOperator {
-    pub fn get_ops(key: Key, definition: ThrottleDefinition) -> Vec<(Key, Box<dyn StaticOperator>)> {
-        vec![(key, Box::new(ThrottleOperator { key, definition }))]
+    pub fn get_ops(definition: ThrottleDefinition) -> Box<dyn StaticOperator> {
+        Box::new(ThrottleOperator { definition })
     }
 }
 
 impl StaticOperator for ThrottleOperator {
     fn get_active(&self, event: &Event, _: &Rc<TimeoutManager>) -> Box<dyn ActiveOperator> {
         match event {
-            Event::KeyEvent(_, _) => Box::new(ActiveThrottleOperator {
-                key: self.key,
+            Event::KeyEvent(_, key_event) => Box::new(ActiveThrottleOperator {
+                key: key_event.key,
                 definition: self.definition.clone(),
                 actions: ExpmapActions {
-                    keys: vec![self.key],
+                    keys: vec![key_event.key],
                     bypass: self.definition.bypass,
                 },
                 last_emit: Instant::now(),
@@ -98,7 +97,7 @@ impl ActiveOperator for ActiveThrottleOperator {
                         self.on_press(device, key_event)
                     } else {
                         self.state = State::Done;
-                        OperatorAction::Done(vec![Event::key_event2(device, key_event.clone())])
+                        OperatorAction::Done(vec![Event::KeyEvent(device, key_event.clone())])
                     }
                 } else {
                     if key_event.key == self.key {

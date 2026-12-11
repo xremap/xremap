@@ -1,6 +1,6 @@
-use crate::action::Action;
 use crate::event::RelativeEvent;
-use evdev::{InputEvent, RelativeAxisCode};
+use crate::{action::Action, KeyValue};
+use evdev::InputEvent;
 
 #[allow(unused)]
 pub fn print_actions(actions: &Vec<Action>) {
@@ -14,17 +14,16 @@ pub fn print_actions(actions: &Vec<Action>) {
 fn format_action(action: &Action) -> String {
     let str = match action {
         Action::KeyEvent(key_event) => {
-            let value = match key_event.value() {
-                0 => "KeyValue::Release",
-                1 => "KeyValue::Press",
-                2 => "KeyValue::Repeat",
-                _ => panic!("invalid"),
+            let value = match key_event.value {
+                KeyValue::Press => "KeyValue::Press",
+                KeyValue::Release => "KeyValue::Release",
+                KeyValue::Repeat => "KeyValue::Repeat",
             };
 
             format!("Action::KeyEvent(KeyEvent::new(Key::{:?}, {}))", key_event.key, value)
         }
         Action::RelativeEvent(relative_event) => {
-            format!("Action::RelativeEvent({})", format_relative_event(relative_event, ""))
+            format!("Action::RelativeEvent({})", relative_event.serialize())
         }
         Action::MouseMovementEventCollection(relative_events) => {
             format!(
@@ -52,18 +51,10 @@ fn format_action(action: &Action) -> String {
     str
 }
 
-fn format_relative_event<'a>(event: &RelativeEvent, indent: &'a str) -> String {
-    format!(
-        "{indent}RelativeEvent::new_with(RelativeAxisCode::{:?}.0, {})",
-        RelativeAxisCode(event.code),
-        event.value
-    )
-}
-
 fn format_relative_events<'a>(events: &Vec<RelativeEvent>, indent: &'a str) -> String {
     let mut str: String = format!("{indent}vec![");
     for event in events {
-        str = format!("{str}\n{},", format_relative_event(event, &format!("{indent}\t")));
+        str = format!("{str}\n{},", format!("{indent}\t{}", event.serialize()));
     }
     format!("{str}\n{indent}]")
 }

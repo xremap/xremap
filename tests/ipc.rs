@@ -125,7 +125,7 @@ pub fn e2e_ipc_key_injection_is_disabled_by_default() -> anyhow::Result<()> {
 }
 
 #[test]
-pub fn e2e_ipc_inject_invalid_key_cur() -> anyhow::Result<()> {
+pub fn e2e_ipc_inject_invalid_key() -> anyhow::Result<()> {
     let ctrl = XremapController::builder()
         .ipc_inject(true)
         .config_with_ipc("")?

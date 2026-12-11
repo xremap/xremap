@@ -6,6 +6,7 @@ use crate::common::{
     assert_str_contains, get_random_device_name, get_virtual_device, get_virtual_device_without_wait, key_press,
 };
 use evdev::KeyCode as Key;
+use indoc::indoc;
 use std::time::Duration;
 
 mod common;
@@ -36,6 +37,7 @@ pub fn e2e_connecting_device_in_watch_mode() -> anyhow::Result<()> {
         .watch(true)
         .build()?;
 
+    // xremap is ready and listening because of call to `open_output_device()`.
     ctrl.open_input_device(&name)?;
 
     let output = ctrl.kill_for_output()?;
@@ -57,6 +59,7 @@ pub fn e2e_connecting_two_devices_in_watch_mode() -> anyhow::Result<()> {
         .watch(true)
         .build()?;
 
+    // xremap is ready and listening because of call to `open_output_device()`.
     // Reveals a race-condition
     ctrl.open_input_device(&name)?;
 
@@ -73,6 +76,54 @@ pub fn e2e_connecting_two_devices_in_watch_mode() -> anyhow::Result<()> {
     assert_str_contains(&format!(": {}", name2), &output.stdout);
 
     Ok(())
+}
+
+#[test]
+pub fn e2e_connect_devices_during_startup() -> anyhow::Result<()> {
+    use crate::common::{assert_events, key_click, wait_for_device, wait_for_grabbed};
+
+    let name = get_random_device_name();
+
+    // There is no synchronization with xremap-startup, because of
+    // a custom filter and `not_open_for_fetch()`.
+    let mut ctrl = XremapController::builder()
+        .config(indoc! {"
+              keymap:
+                - remap:
+                    f12: A
+            "})?
+        .input_device(InputDeviceFilter::CustomFilter { filter: name.clone() })
+        .not_open_for_fetch()
+        .watch(true)
+        .build()?;
+
+    // Spam new devices
+    let mut devices = vec![];
+    for n in 0..10 {
+        let name = format!("{name}_{n}");
+        let dev = get_virtual_device_without_wait(&name)?;
+        std::thread::sleep(Duration::from_millis(10));
+        devices.push((name, dev));
+    }
+
+    // Synchronize with xremap
+    ctrl.open_output_device()?;
+
+    // Test devices go through xremap.
+    for (name, mut dev) in devices {
+        let (path, _) = wait_for_device(&name)?;
+        wait_for_grabbed(&path)?;
+        dev.emit(&key_click(Key::KEY_F12))?;
+        assert_events(
+            ctrl.fetch_until_key(Key::KEY_A)?,
+            indoc! {"
+                a:1
+                a:0
+            "},
+        );
+    }
+
+    ctrl.kill()
 }
 
 #[test]

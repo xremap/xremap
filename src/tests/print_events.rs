@@ -1,5 +1,5 @@
 use crate::event::Event;
-use crate::event_handler::{PRESS, RELEASE, REPEAT};
+use crate::KeyValue;
 
 #[allow(unused)]
 pub fn print_events(events: &Vec<Event>) {
@@ -13,11 +13,10 @@ pub fn print_events(events: &Vec<Event>) {
 fn format_event(event: &Event) -> String {
     match event {
         Event::KeyEvent(_, key_event) => {
-            let value = match key_event.value() {
-                PRESS => "key_press",
-                RELEASE => "key_release",
-                REPEAT => "key_repeat",
-                _ => unreachable!(),
+            let value = match key_event.value {
+                KeyValue::Press => "key_press",
+                KeyValue::Release => "key_release",
+                KeyValue::Repeat => "key_repeat",
             };
             format!("Event::{value}(Key::{:?})", key_event.key)
         }

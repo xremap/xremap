@@ -11,7 +11,7 @@ pub use evdev::KeyCode;
 pub mod private {
     pub use crate::device::{select_input_devices, SEPARATOR};
     pub use crate::platform::{ENODEV_EVDEV, ENODEV_UNGRAB};
-    pub use crate::util::{until, until_value};
+    pub use crate::util::{until, until_result};
 }
 
 // Modules
@@ -33,6 +33,7 @@ mod event_handler;
 mod ipc_server;
 mod main_controller;
 mod main_impl;
+mod operator_cancel;
 mod operator_double_tap;
 mod operator_handler;
 mod operator_oneshot;
