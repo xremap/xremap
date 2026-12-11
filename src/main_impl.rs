@@ -581,6 +581,7 @@ fn execute_ipc_command(
             combos,
             phases,
         } => apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl),
+        IpcCommand::Paste { text, paste, restore } => apply_paste(&text, &paste, restore, dispatcher, mainctrl),
         IpcCommand::Sleep(duration) => dispatcher.on_action(crate::action::Action::Delay(duration), mainctrl),
         IpcCommand::Wheel { horizontal, amount } => {
             // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
@@ -660,6 +661,31 @@ fn apply_send_key(
             Ok(None)
         }
     }
+}
+
+/// Write text to the clipboard and send the paste combo. Typing arbitrary
+/// Unicode through applications that do not implement the `Ctrl+Shift+U`
+/// input convention.
+fn apply_paste(
+    text: &str,
+    paste: &crate::ipc_server::Combo,
+    restore: bool,
+    dispatcher: &mut ActionDispatcher,
+    mainctrl: &mut MainController,
+) -> anyhow::Result<Option<MainAction>> {
+    // Save the previous clipboard first: writing the new text destroys it, and
+    // reading it back later would return the text we just wrote.
+    let previous = restore.then(crate::clipboard::read).flatten();
+    crate::clipboard::write(text).map_err(|err| anyhow!("failed to write clipboard: {err}"))?;
+    for action in paste.to_actions(true, true) {
+        if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
+            return Ok(Some(main_action));
+        }
+    }
+    if let Some(previous) = previous {
+        crate::clipboard::restore_later(previous, std::time::Duration::from_millis(500));
+    }
+    Ok(None)
 }
 
 fn handle_input_events(

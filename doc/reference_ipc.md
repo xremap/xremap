@@ -19,7 +19,7 @@ ipc:                    # omit the whole section to disable IPC entirely
 | Option | Default | Meaning |
 |---|---|---|
 | `socket` | (none — IPC off) | `true` for the default path, or an explicit path. `false` explicitly disables. |
-| `inject` | `false` | Enables the injection command family: `key`, `keydown`, `keyup`, `click`, `wheel`, `hwheel`, `mousemove`, `sleep` and `type`. |
+| `inject` | `false` | Enables the injection command family: `key`, `keydown`, `keyup`, `click`, `wheel`, `hwheel`, `mousemove`, `sleep`, `paste` and `type`. |
 
 The default socket path falls back to `$TMPDIR/xremap-<uid>.sock` when
 `$XDG_RUNTIME_DIR` is unset.
@@ -86,6 +86,19 @@ reply `ok\n` on success and `err REASON\n` on failure.
 - `sleep` — pause command processing for 1–5000 ms:
   `{"command":"sleep","milliseconds":100}`. This blocks xremap's event loop,
   so it is meant for short sequencing pauses.
+
+- `paste` — put text on the clipboard and send a paste combo:
+
+  ```
+  {"command":"paste","text":"中文","paste":"ctrl+v","restore":false}
+  ```
+
+  `text` is the text to put on the clipboard (`--stdin` reads it from standard
+  input, CRLF normalises to LF). `paste` selects the combo that pastes
+  (default `ctrl+v`; terminals often need `ctrl+shift+v`). With
+  `restore: true` the previous clipboard contents are put back after pasting.
+  This needs no keyboard layout, so it works in binaries without the
+  `ipc-type` feature.
 
 - `type` — type text through the keyboard layout:
 
