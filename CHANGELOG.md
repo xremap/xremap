@@ -1,3 +1,14 @@
+## v0.15.21
+
+- fix: Fatal error when devices disconnect on FreeBSD. https://github.com/xremap/xremap/pull/1075
+- fix: Cancel operators in case of timeout errors. https://github.com/xremap/xremap/pull/1073
+- Add emulate_key_repeat option. https://github.com/xremap/xremap/pull/1071
+- Add paste IPC command. https://github.com/xremap/xremap/pull/1074
+- fix: Retry grabbing a device after keys are released. https://github.com/xremap/xremap/pull/1070
+- linux: Use the udev monitor as device watcher. https://github.com/xremap/xremap/pull/1068
+- Add IPC type command. https://github.com/xremap/xremap/pull/1067
+- Update zbus to 6.6.0. https://github.com/xremap/xremap/pull/1064
+
 ## v0.15.20
 
 Features
