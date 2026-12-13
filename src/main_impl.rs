@@ -10,7 +10,7 @@ use crate::event_handler::EventHandler;
 use crate::ipc_server::{InjectScope, IpcCommand, IpcServer, KeyPhases};
 use crate::key_repeater::KeyRepeater;
 use crate::main_controller::MainController;
-use crate::platform::{ConfigWatcher, DeviceWatcher, ENODEV_EVDEV};
+use crate::platform::{device_is_gone, ConfigWatcher, DeviceWatcher};
 use crate::plugin::{apply_plugin, Plugin};
 use crate::throttle_emit::ThrottleEmit;
 use crate::timeout_manager::TimeoutManager;
@@ -483,6 +483,7 @@ fn event_loop(
     }
 }
 
+#[cfg_attr(target_os = "freebsd", allow(unused_variables))]
 fn select_readable<'a>(
     devices: impl Iterator<Item = &'a InputDevice>,
     device_watcher: &Option<DeviceWatcher>,
@@ -736,8 +737,7 @@ fn handle_input_events(
 ) -> anyhow::Result<Option<MainAction>> {
     let info = Rc::new(input_device.to_info());
     let events = match input_device.fetch_events() {
-        Err(err) if err.raw_os_error() == Some(ENODEV_EVDEV) => {
-            // The device doesn't exist anymore.
+        Err(err) if device_is_gone(&err) => {
             return Ok(Some(MainAction::RemoveDevice(info)));
         }
         events => events.context("Error fetching input events")?,
@@ -807,7 +807,6 @@ fn handle_device_changes(
         ignore.push(path.clone());
         let mut device = open_device(path)?;
         if device.is_input_device(device_filter, ignore_filter, mouse, own_device) && device.grab() {
-            device.print();
             Some(device.into())
         } else {
             None

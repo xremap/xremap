@@ -1,11 +1,11 @@
-use crate::platform::ENODEV_EVDEV;
+use crate::platform::{device_is_gone, ENODEV_EVDEV};
 use crate::util::{evdev_enums_to_string, print_table};
 use anyhow::bail;
 use derive_where::derive_where;
 use evdev::uinput::VirtualDevice;
 use evdev::{AttributeSet, BusType, Device, EventType, InputEvent, InputId, KeyCode, RelativeAxisCode};
 use log::debug;
-use nix::libc::{EBUSY, ENODEV};
+use nix::libc::EBUSY;
 use std::collections::HashMap;
 use std::fs::{self, read_dir};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -125,7 +125,6 @@ pub(crate) fn select_input_devices_from_paths(
     let mut selected: Vec<InputDevice> = vec![];
     for mut device in devices.into_iter() {
         if device.is_input_device(device_opts, ignore_opts, mouse, own_device) && device.grab() {
-            device.print();
             selected.push(device)
         }
     }
@@ -205,7 +204,7 @@ impl InputDeviceInfo {
             }
         }
 
-        #[cfg(feature = "udev")]
+        #[cfg(all(feature = "udev", target_os = "linux"))]
         {
             use std::fs::metadata;
             use std::os::linux::fs::MetadataExt;
@@ -281,14 +280,21 @@ impl InputDevice {
     /// Held keys don't block: the device enters the Grabbing state and is
     /// grabbed from `fetch_events` once its keys are released.
     pub fn grab(&mut self) -> bool {
+        debug_assert!(matches!(self.state, GrabState::Ungrabbed));
+        #[cfg(debug_assertions)]
+        if std::env::var("TEST_SLEEP") == Ok("GRAB_BEFORE_ALL_KEYS_UP".into()) {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+
         match self.all_keys_up() {
             Ok(true) => self.grab_without_key_check(),
             Ok(false) => {
                 self.state = GrabState::Grabbing;
+                println!("Waiting for keys to be released on: '{}'", self.device_name());
                 true
             }
             Err(err) => {
-                if err.raw_os_error() != Some(ENODEV) {
+                if !device_is_gone(&err) {
                     eprintln!("Error: {err}. Failed to check keys on: '{}'", self.device_name());
                 }
                 false
@@ -300,9 +306,10 @@ impl InputDevice {
         match self.device.grab() {
             Ok(_) => {
                 self.state = GrabState::Grabbed;
+                self.print();
                 true
             }
-            Err(err) if err.raw_os_error() == Some(ENODEV) => {
+            Err(err) if device_is_gone(&err) => {
                 // There's no point of printing errors when devices don't exist, because
                 // this function is only called just after the information is received, that the device
                 // does exist. So it's a race-condition, where the device was quickly removed.
@@ -324,27 +331,33 @@ impl InputDevice {
         }
     }
 
-    pub fn ungrab(&mut self) {
-        if let Err(error) = self.device.ungrab() {
-            println!("Failed to ungrab device '{}' at '{}' due to: {error}", self.device_name(), self.path.display());
-        }
-    }
-
     /// Returns no events while the device is still waiting for its keys to be released.
     pub fn fetch_events(&mut self) -> io::Result<Vec<InputEvent>> {
         let events: Vec<InputEvent> = self.device.fetch_events()?.collect();
         if self.state != GrabState::Grabbing {
             return Ok(events);
         }
-        if self.all_keys_up()? {
-            if self.grab_without_key_check() {
-                self.print();
-            } else {
-                // The grab failed, so report the device as gone to make the caller drop it.
-                return Err(io::Error::from_raw_os_error(ENODEV_EVDEV));
-            }
+
+        #[cfg(debug_assertions)]
+        if std::env::var("TEST_SLEEP") == Ok("FETCH_EVENTS_BEFORE_ALL_KEYS_UP".into()) {
+            std::thread::sleep(std::time::Duration::from_millis(500));
         }
-        Ok(vec![])
+        match self.all_keys_up() {
+            Ok(true) => {
+                #[cfg(debug_assertions)]
+                if std::env::var("TEST_SLEEP") == Ok("FETCH_EVENTS_BEFORE_GRAB".into()) {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                }
+                if self.grab_without_key_check() {
+                    Ok(vec![])
+                } else {
+                    // The grab failed, so report the device as gone to make the caller drop it.
+                    Err(io::Error::from_raw_os_error(ENODEV_EVDEV))
+                }
+            }
+            Ok(false) => Ok(vec![]),
+            Err(err) => Err(err),
+        }
     }
 
     pub fn device_name(&self) -> &str {

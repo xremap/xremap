@@ -1,5 +1,3 @@
-#![cfg_attr(target_os = "freebsd", allow(dead_code, unused_imports, unused_variables))]
-
 // Fine-grained public exports
 pub use crate::event::KeyValue;
 pub use crate::main_impl::xremap_cli;
@@ -10,7 +8,7 @@ pub use evdev::KeyCode;
 // Exports used by integration/e2e test cases.
 pub mod private {
     pub use crate::device::{select_input_devices, SEPARATOR};
-    pub use crate::platform::{ENODEV_EVDEV, ENODEV_UNGRAB};
+    pub use crate::platform::device_is_gone;
     pub use crate::util::{until, until_result};
 }
 
