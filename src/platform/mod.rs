@@ -4,6 +4,6 @@ mod platform_freebsd;
 mod platform_linux;
 
 #[cfg(target_os = "freebsd")]
-pub use platform_freebsd::{ConfigWatcher, DeviceWatcher, ENODEV_EVDEV, ENODEV_UNGRAB};
+pub use platform_freebsd::{ConfigWatcher, DeviceWatcher, ENODEV_EVDEV, ENODEV_UNGRAB, EVDEV_NOT_SUPPORTED};
 #[cfg(target_os = "linux")]
-pub use platform_linux::{ConfigWatcher, DeviceWatcher, ENODEV_EVDEV, ENODEV_UNGRAB};
+pub use platform_linux::{ConfigWatcher, DeviceWatcher, ENODEV_EVDEV, ENODEV_UNGRAB, EVDEV_NOT_SUPPORTED};

@@ -12,4 +12,5 @@ pub use udev_device_watcher::UdevDeviceWatcher as DeviceWatcher;
 
 // FreeBSD has different values for these
 pub const ENODEV_EVDEV: i32 = nix::libc::ENODEV;
+pub const EVDEV_NOT_SUPPORTED: i32 = nix::libc::ENODEV;
 pub const ENODEV_UNGRAB: i32 = nix::libc::ENODEV;
