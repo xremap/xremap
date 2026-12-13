@@ -45,6 +45,9 @@ use std::rc::Rc;
 //   {"command":"click","buttons":["left","middle","right"]}
 //   {"command":"wheel","amount":-2} / {"command":"hwheel","amount":1}
 //   {"command":"mousemove","x":4,"y":-4}
+//   {"command":"paste","text":"hi","paste":"ctrl+v","restore":false}
+//       Put text on the clipboard and send the paste combo (no layout
+//       involved; works without the `ipc-type` feature).
 //   {"command":"sleep","milliseconds":100}
 //       Pause command processing for 1..=5000 ms.
 //   {"command":"type","text":"hi","layout":"us","variant":"","method":"keys,compose,unicode"}
@@ -198,6 +201,13 @@ pub enum IpcCommand {
         device: Option<String>,
         combos: Vec<Combo>,
         phases: KeyPhases,
+    },
+    /// Put text on the clipboard and send a paste combo.
+    Paste {
+        text: String,
+        paste: Combo,
+        /// Restore the previous clipboard contents afterwards.
+        restore: bool,
     },
     /// Pause command processing; maps to the existing Action::Delay.
     Sleep(std::time::Duration),
@@ -358,6 +368,31 @@ pub fn handle_command(
                 return injection_disabled();
             }
             (Some(IpcCommand::MoveMouse { x, y }), Reply::Ok)
+        }
+        ClientCommand::Paste {
+            text,
+            paste,
+            restore,
+            stdin: _,
+        } => {
+            if !inject_enabled {
+                return injection_disabled();
+            }
+            let text = text.join(" ");
+            if text.is_empty() {
+                return (None, Reply::Err("paste requires text".into()));
+            }
+            let parsed = match paste.as_deref() {
+                None => Ok(Combo {
+                    modifiers: vec![Key::KEY_LEFTCTRL],
+                    key: Key::KEY_V,
+                }),
+                Some(combo) => Combo::parse(combo).map_err(|err| format!("invalid paste combo: {err}")),
+            };
+            match parsed {
+                Ok(paste) => (Some(IpcCommand::Paste { text, paste, restore }), Reply::Ok),
+                Err(reason) => (None, Reply::Err(reason)),
+            }
         }
         ClientCommand::Type {
             text,
@@ -876,7 +911,7 @@ mod tests {
         // Line/column positions are stripped; the reason stays on one line.
         assert_eq!(
             cmd(r#"{"command":"explode"}"#, "insert", false).1,
-            Reply::Err("unknown variant `explode`, expected one of `ping`, `get-mode`, `set-mode`, `key`, `keydown`, `keyup`, `sleep`, `click`, `wheel`, `hwheel`, `mousemove`, `type`".into())
+            Reply::Err("unknown variant `explode`, expected one of `ping`, `get-mode`, `set-mode`, `key`, `keydown`, `keyup`, `sleep`, `click`, `wheel`, `hwheel`, `mousemove`, `paste`, `type`".into())
         );
     }
 
