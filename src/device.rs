@@ -324,12 +324,6 @@ impl InputDevice {
         }
     }
 
-    pub fn ungrab(&mut self) {
-        if let Err(error) = self.device.ungrab() {
-            println!("Failed to ungrab device '{}' at '{}' due to: {error}", self.device_name(), self.path.display());
-        }
-    }
-
     /// Returns no events while the device is still waiting for its keys to be released.
     pub fn fetch_events(&mut self) -> io::Result<Vec<InputEvent>> {
         let events: Vec<InputEvent> = self.device.fetch_events()?.collect();
