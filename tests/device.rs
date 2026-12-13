@@ -3,7 +3,7 @@
 use crate::common::xremap_controller::{InputDeviceFilter, XremapController};
 use crate::common::{
     assert_err, assert_events, assert_str_contains, get_random_device_name, get_raw_device_pair, get_virtual_device,
-    key_press, key_release, try_fetch_events, wait_for_device,
+    key_press, key_release, try_fetch_events, wait_for_device, wait_for_grabbed,
 };
 use anyhow::Result;
 use evdev::uinput::VirtualDevice;
@@ -72,11 +72,8 @@ pub fn test_device_that_is_already_grabbed() -> Result<()> {
         })
         .build()?;
 
-    std::thread::sleep(Duration::from_millis(1000));
-
+    let output = ctrl.wait_for_output()?;
     input.ungrab()?;
-
-    let output = ctrl.kill_for_output()?;
 
     assert_str_contains("Failed to prepare input devices", &output.stderr);
     assert_str_contains("busy", &output.stderr);
@@ -99,14 +96,16 @@ pub fn test_last_device_removed_in_non_watch_mode() -> Result<()> {
     Ok(())
 }
 
-#[test]
-pub fn test_wait_for_all_up_keys_up() -> Result<()> {
+pub fn help_test_wait_for_all_up_keys_up(two_keys: bool, expected: &str) -> Result<()> {
     let name = get_random_device_name();
     let mut device = get_virtual_device(&name)?;
     let mut input = Device::open(&device.path)?; // Open without grabbing
 
     // A key that likely has no effect
     device.device.emit(&[key_press(Key::BTN_TRIGGER_HAPPY1)])?;
+    if two_keys {
+        device.device.emit(&[key_press(Key::BTN_TRIGGER_HAPPY2)])?;
+    }
 
     let ctrl = XremapController::builder()
         .not_open_for_fetch()
@@ -115,20 +114,43 @@ pub fn test_wait_for_all_up_keys_up() -> Result<()> {
 
     // Allow xremap to go into wait-for-keys-loop
     std::thread::sleep(Duration::from_millis(100));
-    device.device.emit(&[key_release(Key::BTN_TRIGGER_HAPPY1)])?;
 
     // Allow xremap to grab
-    std::thread::sleep(Duration::from_millis(200));
+    device.device.emit(&[key_release(Key::BTN_TRIGGER_HAPPY1)])?;
+    if two_keys {
+        std::thread::sleep(Duration::from_millis(100));
+        device.device.emit(&[key_release(Key::BTN_TRIGGER_HAPPY2)])?;
+    }
+    wait_for_grabbed(&device.path)?;
+    std::thread::sleep(Duration::from_millis(100));
 
     // The release event was not swallowed by xremap
     let events = try_fetch_events(&mut input)?.unwrap();
-    assert_events(
-        events,
+    assert_events(events, &expected);
+
+    ctrl.kill()
+}
+
+#[test]
+pub fn test_wait_for_one_key_up() -> Result<()> {
+    help_test_wait_for_all_up_keys_up(
+        false,
         indoc! {"
             btn_trigger_happy1:1
             btn_trigger_happy1:0
         "},
-    );
+    )
+}
 
-    ctrl.kill()
+#[test]
+pub fn test_wait_for_two_keys_up() -> Result<()> {
+    help_test_wait_for_all_up_keys_up(
+        true,
+        indoc! {"
+            btn_trigger_happy1:1
+            btn_trigger_happy2:1
+            btn_trigger_happy1:0
+            btn_trigger_happy2:0
+        "},
+    )
 }
