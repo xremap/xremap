@@ -1,4 +1,4 @@
-use crate::platform::{device_is_gone, ENODEV_EVDEV, ENODEV_UNGRAB};
+use crate::platform::{device_is_gone, ENODEV_EVDEV};
 use crate::util::{evdev_enums_to_string, print_table};
 use anyhow::bail;
 use derive_where::derive_where;
@@ -348,19 +348,16 @@ impl InputDevice {
                 if std::env::var("TEST_SLEEP") == Ok("FETCH_EVENTS_BEFORE_GRAB".into()) {
                     std::thread::sleep(std::time::Duration::from_millis(500));
                 }
-                if !self.grab_without_key_check() {
+                if self.grab_without_key_check() {
+                    Ok(vec![])
+                } else {
                     // The grab failed, so report the device as gone to make the caller drop it.
-                    return Err(io::Error::from_raw_os_error(ENODEV_EVDEV));
+                    Err(io::Error::from_raw_os_error(ENODEV_EVDEV))
                 }
             }
-            Ok(false) => {}
-            Err(err) if err.raw_os_error() == Some(ENODEV_UNGRAB) => {
-                // Must be converted on FreeBSD.
-                return Err(io::Error::from_raw_os_error(ENODEV_EVDEV));
-            }
-            Err(err) => Err(err)?,
-        };
-        Ok(vec![])
+            Ok(false) => Ok(vec![]),
+            Err(err) => Err(err),
+        }
     }
 
     pub fn device_name(&self) -> &str {
