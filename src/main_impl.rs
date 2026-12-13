@@ -679,7 +679,7 @@ fn handle_input_events(
         events => events.context("Error fetching input events")?,
     };
 
-    let input_events = events.map(|e| Event::new(info.clone(), e)).collect();
+    let input_events = events.into_iter().map(|e| Event::new(info.clone(), e)).collect();
     handle_events(handler, dispatcher, config, input_events, mainctrl, plugin)
 }
 

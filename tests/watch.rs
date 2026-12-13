@@ -4,6 +4,7 @@
 use crate::common::xremap_controller::{InputDeviceFilter, XremapController};
 use crate::common::{
     assert_str_contains, get_random_device_name, get_virtual_device, get_virtual_device_without_wait, key_press,
+    key_release, wait_for_grabbed,
 };
 use evdev::KeyCode as Key;
 use std::time::Duration;
@@ -149,6 +150,25 @@ pub fn e2e_fast_connect_and_disconnect_in_watch_mode() -> anyhow::Result<()> {
     drop(device);
 
     std::thread::sleep(std::time::Duration::from_millis(200));
+
+    ctrl.kill()
+}
+
+#[test]
+pub fn e2e_initial_device_with_held_key_is_grabbed_after_release_in_watch_mode() -> anyhow::Result<()> {
+    let name = get_random_device_name();
+    let mut device = get_virtual_device(&name)?;
+    device.device.emit(&[key_press(Key::BTN_TRIGGER_HAPPY1)])?;
+
+    let ctrl = XremapController::builder()
+        .input_device(InputDeviceFilter::CustomFilter { filter: name })
+        .watch(true)
+        .build()?;
+
+    // build() waits for the output device, which is created after initial device selection.
+    device.device.emit(&[key_release(Key::BTN_TRIGGER_HAPPY1)])?;
+
+    wait_for_grabbed(&device.path)?;
 
     ctrl.kill()
 }

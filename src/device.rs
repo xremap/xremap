@@ -1,8 +1,9 @@
+use crate::platform::ENODEV_EVDEV;
 use crate::util::{evdev_enums_to_string, print_table};
 use anyhow::bail;
 use derive_where::derive_where;
 use evdev::uinput::VirtualDevice;
-use evdev::{AttributeSet, BusType, Device, FetchEventsSynced, InputId, KeyCode, RelativeAxisCode};
+use evdev::{AttributeSet, BusType, Device, InputEvent, InputId, KeyCode, RelativeAxisCode};
 use log::debug;
 use nix::libc::{EBUSY, ENODEV};
 use std::collections::HashMap;
@@ -10,7 +11,6 @@ use std::fs::{self, read_dir};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use std::{io, process};
 
 pub fn choose_device_name() -> String {
@@ -148,6 +148,7 @@ pub fn open_device(path: PathBuf) -> Option<InputDevice> {
         .starts_with(b"event")
         .then_some(InputDevice {
             device: Device::open(&path).ok()?,
+            state: GrabState::Ungrabbed,
             path,
         })
 }
@@ -234,11 +235,21 @@ impl InputDeviceInfo {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum GrabState {
+    Ungrabbed,
+    /// Waiting for held keys to be released. No events are returned in this state.
+    Grabbing,
+    Grabbed,
+}
+
 #[derive_where(PartialEq, PartialOrd, Ord)]
 pub struct InputDevice {
     path: PathBuf,
     #[derive_where(skip)]
     device: Device,
+    #[derive_where(skip)]
+    state: GrabState,
 }
 
 impl Eq for InputDevice {}
@@ -258,46 +269,38 @@ impl AsFd for InputDevice {
 /// Device Wrappers Abstractions
 impl InputDevice {
     /// Returns true when all keys have been released.
-    pub fn wait_for_all_keys_up(&self) -> bool {
-        #[cfg(not(feature = "device-test"))]
-        let count = 50;
-        #[cfg(feature = "device-test")]
-        let count = 2;
-
-        for _ in 0..count {
-            match self.device.get_key_state() {
-                Ok(keys) => {
-                    if keys.iter().filter(|&key| key != KeyCode::KEY_UNKNOWN).count() == 0 {
-                        return true;
-                    } else {
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
-                }
-                Err(err) if err.raw_os_error() == Some(ENODEV) => {
-                    // Must be a race-condition, so don't print error.
-                    return false;
-                }
-                Err(err) => {
-                    eprintln!(
-                        "Error: {err}. Error happened while waiting for keys to be released on: '{}'",
-                        self.device_name()
-                    );
-                    return false;
-                }
-            };
-        }
-
-        eprintln!("Timed out waiting for keys to be released on: '{}'", self.device_name());
-        false
+    pub fn all_keys_up(&self) -> io::Result<bool> {
+        Ok(self
+            .device
+            .get_key_state()?
+            .iter()
+            .all(|key| key == KeyCode::KEY_UNKNOWN))
     }
 
+    /// Held keys don't block: the device enters the Grabbing state and is
+    /// grabbed from `fetch_events` once its keys are released.
     pub fn grab(&mut self) -> bool {
-        if !self.wait_for_all_keys_up() {
-            return false;
+        match self.all_keys_up() {
+            Ok(true) => self.grab_without_key_check(),
+            Ok(false) => {
+                self.state = GrabState::Grabbing;
+                true
+            }
+            Err(err) => {
+                if err.raw_os_error() != Some(ENODEV) {
+                    eprintln!("Error: {err}. Failed to check keys on: '{}'", self.device_name());
+                }
+                false
+            }
         }
+    }
 
+    fn grab_without_key_check(&mut self) -> bool {
         match self.device.grab() {
-            Ok(_) => true,
+            Ok(_) => {
+                self.state = GrabState::Grabbed;
+                true
+            }
             Err(err) if err.raw_os_error() == Some(ENODEV) => {
                 // There's no point of printing errors when devices don't exist, because
                 // this function is only called just after the information is received, that the device
@@ -326,8 +329,21 @@ impl InputDevice {
         }
     }
 
-    pub fn fetch_events(&mut self) -> io::Result<FetchEventsSynced<'_>> {
-        self.device.fetch_events()
+    /// Returns no events while the device is still waiting for its keys to be released.
+    pub fn fetch_events(&mut self) -> io::Result<Vec<InputEvent>> {
+        let events: Vec<InputEvent> = self.device.fetch_events()?.collect();
+        if self.state != GrabState::Grabbing {
+            return Ok(events);
+        }
+        if self.all_keys_up()? {
+            if self.grab_without_key_check() {
+                self.print();
+            } else {
+                // The grab failed, so report the device as gone to make the caller drop it.
+                return Err(io::Error::from_raw_os_error(ENODEV_EVDEV));
+            }
+        }
+        Ok(vec![])
     }
 
     pub fn device_name(&self) -> &str {
