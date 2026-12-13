@@ -808,7 +808,6 @@ fn handle_device_changes(
         ignore.push(path.clone());
         let mut device = open_device(path)?;
         if device.is_input_device(device_filter, ignore_filter, mouse, own_device) && device.grab() {
-            device.print();
             Some(device.into())
         } else {
             None

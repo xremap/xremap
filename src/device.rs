@@ -125,7 +125,6 @@ pub(crate) fn select_input_devices_from_paths(
     let mut selected: Vec<InputDevice> = vec![];
     for mut device in devices.into_iter() {
         if device.is_input_device(device_opts, ignore_opts, mouse, own_device) && device.grab() {
-            device.print();
             selected.push(device)
         }
     }
@@ -285,6 +284,7 @@ impl InputDevice {
             Ok(true) => self.grab_without_key_check(),
             Ok(false) => {
                 self.state = GrabState::Grabbing;
+                println!("Waiting for keys to be released on: '{}'", self.device_name());
                 true
             }
             Err(err) => {
@@ -300,6 +300,7 @@ impl InputDevice {
         match self.device.grab() {
             Ok(_) => {
                 self.state = GrabState::Grabbed;
+                self.print();
                 true
             }
             Err(err) if err.raw_os_error() == Some(ENODEV) => {
@@ -331,9 +332,7 @@ impl InputDevice {
             return Ok(events);
         }
         if self.all_keys_up()? {
-            if self.grab_without_key_check() {
-                self.print();
-            } else {
+            if !self.grab_without_key_check() {
                 // The grab failed, so report the device as gone to make the caller drop it.
                 return Err(io::Error::from_raw_os_error(ENODEV_EVDEV));
             }
