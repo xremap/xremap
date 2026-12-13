@@ -205,7 +205,7 @@ impl InputDeviceInfo {
             }
         }
 
-        #[cfg(feature = "udev")]
+        #[cfg(all(feature = "udev", target_os = "linux"))]
         {
             use std::fs::metadata;
             use std::os::linux::fs::MetadataExt;
