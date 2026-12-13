@@ -2,8 +2,8 @@ use crate::action_dispatcher::ActionDispatcher;
 use crate::client::{print_open_windows, print_supported_desktops};
 use crate::config::{load_configs, Config};
 use crate::device::{
-    choose_device_name, open_device, output_device, print_device_details, print_device_list, select_input_devices,
-    InputDevice, InputDeviceInfo,
+    choose_device_name, open_device, output_device, print_device_details, print_device_list,
+    select_input_devices_from_paths, InputDevice, InputDeviceInfo,
 };
 use crate::event::{Event, RelativeEvent};
 use crate::event_handler::EventHandler;
@@ -261,8 +261,20 @@ pub fn xremap_cli(mut plugin: impl Plugin) -> anyhow::Result<()> {
         // Create the device watcher before scanning devices to prevent race-condition.
         let device_watcher = DeviceWatcher::new(watch_devices).context("Setting up device watcher")?;
 
-        let mut input_devices =
-            select_input_devices(&device_filter, &ignore_filter, mouse, watch_devices, &own_device)?;
+        let initial_paths = match &device_watcher {
+            Some(watcher) => watcher
+                .initial_device_paths()
+                .context("Enumerating initialized input devices")?,
+            None => None,
+        };
+        let mut input_devices = select_input_devices_from_paths(
+            &device_filter,
+            &ignore_filter,
+            mouse,
+            watch_devices,
+            &own_device,
+            initial_paths,
+        )?;
 
         // Watchers
         let mut config_watcher =
@@ -513,8 +525,10 @@ fn select_readable<'a>(
 /// Runtime state of the IPC server.
 struct IpcState {
     server: IpcServer,
-    /// Enable the key/sleep injection command family.
+    /// Enable the injection command family.
     inject_enabled: bool,
+    /// Resolves text to key combos for the `type` command.
+    typist: crate::typist::Typist,
 }
 
 impl IpcState {
@@ -536,7 +550,12 @@ impl IpcState {
                     Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
                 }
                 let (command, mut reply) = match line {
-                    Ok(line) => crate::ipc_server::handle_command(&line, handler.current_mode(), self.inject_enabled),
+                    Ok(line) => crate::ipc_server::handle_command(
+                        &line,
+                        handler.current_mode(),
+                        self.inject_enabled,
+                        &mut self.typist,
+                    ),
                     Err(reason) => (None, crate::ipc_server::Reply::Err(reason)),
                 };
                 let mut next_action = None;
@@ -577,6 +596,7 @@ fn build_ipc(config: &Config) -> anyhow::Result<Option<IpcState>> {
     Ok(Some(IpcState {
         server,
         inject_enabled: ipc.inject,
+        typist: crate::typist::Typist::new(),
     }))
 }
 
@@ -598,6 +618,7 @@ fn execute_ipc_command(
             combos,
             phases,
         } => apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl),
+        IpcCommand::Paste { text, paste, restore } => apply_paste(&text, &paste, restore, dispatcher, mainctrl),
         IpcCommand::Sleep(duration) => dispatcher.on_action(crate::action::Action::Delay(duration), mainctrl),
         IpcCommand::Wheel { horizontal, amount } => {
             // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
@@ -679,6 +700,31 @@ fn apply_send_key(
     }
 }
 
+/// Write text to the clipboard and send the paste combo. Typing arbitrary
+/// Unicode through applications that do not implement the `Ctrl+Shift+U`
+/// input convention.
+fn apply_paste(
+    text: &str,
+    paste: &crate::ipc_server::Combo,
+    restore: bool,
+    dispatcher: &mut ActionDispatcher,
+    mainctrl: &mut MainController,
+) -> anyhow::Result<Option<MainAction>> {
+    // Save the previous clipboard first: writing the new text destroys it, and
+    // reading it back later would return the text we just wrote.
+    let previous = restore.then(crate::clipboard::read).flatten();
+    crate::clipboard::write(text).map_err(|err| anyhow!("failed to write clipboard: {err}"))?;
+    for action in paste.to_actions(true, true) {
+        if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
+            return Ok(Some(main_action));
+        }
+    }
+    if let Some(previous) = previous {
+        crate::clipboard::restore_later(previous, std::time::Duration::from_millis(500));
+    }
+    Ok(None)
+}
+
 fn handle_input_events(
     input_device: &mut InputDevice,
     key_repeater: &mut Option<KeyRepeater>,
@@ -697,7 +743,7 @@ fn handle_input_events(
         events => events.context("Error fetching input events")?,
     };
 
-    let input_events: Vec<Event> = events.map(|e| Event::new(info.clone(), e)).collect();
+    let input_events: Vec<Event> = events.into_iter().map(|e| Event::new(info.clone(), e)).collect();
 
     if let Some(key_repeater) = key_repeater {
         // Devices that repeat keys themselves are left alone.

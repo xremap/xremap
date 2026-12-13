@@ -36,7 +36,7 @@ jobs:
 
       - run: cargo install cross
       - name: cross build
-        run: cross build --release --features ${{ matrix.feature }} --target=${{ matrix.arch }}-unknown-linux-musl
+        run: cross build --release --features ${{ matrix.feature }},ipc-type --target=${{ matrix.arch }}-unknown-linux-musl
 
       - name: package
         run: zip "xremap-linux-${{ matrix.arch }}-${{ matrix.feature }}.zip" xremap
@@ -64,11 +64,11 @@ jobs:
         with:
           key: ubuntu-latest-glibc-${{ matrix.feature }}
 
-      - name: Install libudev dependencies
-        run: sudo apt-get update && sudo apt-get -y install pkg-config libudev1 libudev-dev
+      - name: Install libudev and libxkbcommon dependencies
+        run: sudo apt-get update && sudo apt-get -y install pkg-config libudev1 libudev-dev libxkbcommon-dev
 
       - name: Build
-        run: cargo build --release --features ${{ matrix.feature }}
+        run: cargo build --release --features ${{ matrix.feature }},ipc-type
 
   test-freebsd:
     runs-on: ubuntu-latest
@@ -83,7 +83,10 @@ jobs:
           run: |
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
             . "$HOME/.cargo/env"
-            sudo env "PATH=$PATH" "HOME=$HOME" cargo test --tests --features socket,device-test
+            sudo pkg install -y libxkbcommon
+            # FreeBSD's base `cc` does not search /usr/local/lib, where pkg
+            # installs libxkbcommon.
+            RUSTFLAGS="-L /usr/local/lib" sudo -E env "PATH=$PATH" "HOME=$HOME" cargo test --tests --features socket,device-test,ipc-type
             sudo rm -rf target # Cleanup to avoid rsync error.
 
   test-linux:
@@ -96,10 +99,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: ubuntu-latest
+      - name: Install libxkbcommon
+        run: sudo apt-get update && sudo apt-get -y install libxkbcommon-dev
       - name: Run unit tests
-        run: cargo test
+        run: |
+          cargo test
+          cargo test --features ipc-type
       - name: Run device tests
-        run: sudo env "PATH=$PATH" "HOME=$HOME" cargo test --tests --features socket,device-test
+        run: sudo -E env "PATH=$PATH" "HOME=$HOME" cargo test --tests --features socket,device-test,ipc-type
 
   # Release xremap binaries on GitHub
   release:
