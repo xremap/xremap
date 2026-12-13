@@ -3,7 +3,7 @@ use crate::util::{evdev_enums_to_string, print_table};
 use anyhow::bail;
 use derive_where::derive_where;
 use evdev::uinput::VirtualDevice;
-use evdev::{AttributeSet, BusType, Device, InputEvent, InputId, KeyCode, RelativeAxisCode};
+use evdev::{AttributeSet, BusType, Device, EventType, InputEvent, InputId, KeyCode, RelativeAxisCode};
 use log::debug;
 use nix::libc::{EBUSY, ENODEV};
 use std::collections::HashMap;
@@ -352,6 +352,11 @@ impl InputDevice {
 
     pub fn bus_type(&self) -> BusType {
         self.device.input_id().bus_type()
+    }
+
+    /// Whether the kernel repeats held keys for this device.
+    pub fn emits_repeat(&self) -> bool {
+        self.device.supported_events().contains(EventType::REPEAT)
     }
 
     pub fn product(&self) -> u16 {

@@ -43,6 +43,21 @@ throttle_ms: 10
 # Rest of your config file
 ```
 
+### Remapped keys are not repeated when held
+
+If keys repeat as usual, but a key combo remapped in `keymap` is only emitted once when it's held down,
+then the keyboard probably doesn't send repeat events. That's common for virtual keyboards created
+by remote desktop or game streaming software. Check it with `xremap --device-details`: The keyboard
+sends repeat events when `REPEAT` is listed in its events.
+
+[emulate_key_repeat](reference_config_options.md#emulate_key_repeat) makes xremap generate the
+repeat events instead:
+
+```yml
+emulate_key_repeat: true
+# Rest of your config file
+```
+
 ### Application-specific remappings don't work
 
 #### How to check if they work
