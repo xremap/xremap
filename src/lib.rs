@@ -1,5 +1,3 @@
-#![cfg_attr(target_os = "freebsd", allow(dead_code, unused_imports, unused_variables))]
-
 // Fine-grained public exports
 pub use crate::event::KeyValue;
 pub use crate::main_impl::xremap_cli;

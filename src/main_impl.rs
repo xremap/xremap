@@ -483,6 +483,7 @@ fn event_loop(
     }
 }
 
+#[cfg_attr(target_os = "freebsd", allow(unused_variables))]
 fn select_readable<'a>(
     devices: impl Iterator<Item = &'a InputDevice>,
     device_watcher: &Option<DeviceWatcher>,
