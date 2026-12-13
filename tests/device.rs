@@ -9,6 +9,7 @@ use anyhow::Result;
 use evdev::uinput::VirtualDevice;
 use evdev::{Device, KeyCode as Key};
 use indoc::indoc;
+use nix::libc::EBUSY;
 use std::time::Duration;
 use xremap::private::select_input_devices;
 
@@ -96,7 +97,7 @@ pub fn test_last_device_removed_in_non_watch_mode() -> Result<()> {
     Ok(())
 }
 
-pub fn help_test_wait_for_all_up_keys_up(two_keys: bool, expected: &str) -> Result<()> {
+pub fn help_test_wait_for_all_keys_up(two_keys: bool, expected: &str) -> Result<()> {
     let name = get_random_device_name();
     let mut device = get_virtual_device(&name)?;
     let mut input = Device::open(&device.path)?; // Open without grabbing
@@ -133,7 +134,7 @@ pub fn help_test_wait_for_all_up_keys_up(two_keys: bool, expected: &str) -> Resu
 
 #[test]
 pub fn test_wait_for_one_key_up() -> Result<()> {
-    help_test_wait_for_all_up_keys_up(
+    help_test_wait_for_all_keys_up(
         false,
         indoc! {"
             btn_trigger_happy1:1
@@ -144,7 +145,7 @@ pub fn test_wait_for_one_key_up() -> Result<()> {
 
 #[test]
 pub fn test_wait_for_two_keys_up() -> Result<()> {
-    help_test_wait_for_all_up_keys_up(
+    help_test_wait_for_all_keys_up(
         true,
         indoc! {"
             btn_trigger_happy1:1
@@ -153,4 +154,94 @@ pub fn test_wait_for_two_keys_up() -> Result<()> {
             btn_trigger_happy2:0
         "},
     )
+}
+
+#[test]
+pub fn test_device_is_gone_before_call_to_all_keys_up() -> Result<()> {
+    let name = get_random_device_name();
+    let device = get_virtual_device(&name)?;
+
+    let ctrl = XremapController::builder()
+        .allow_stdio_errors(true)
+        .not_open_for_fetch()
+        // Increase range of race-condition.
+        .env_var("TEST_SLEEP", "GRAB_BEFORE_ALL_KEYS_UP")
+        .input_device(InputDeviceFilter::CustomFilter { filter: name.clone() })
+        .build()?;
+
+    std::thread::sleep(Duration::from_millis(300));
+
+    // should happen before `all_keys_up()`, so a race-condition shows.
+    drop(device);
+
+    let output = ctrl.wait_for_output()?;
+    assert_str_contains("Failed to prepare input devices: No device was selected!", &output.stderr);
+
+    Ok(())
+}
+
+#[test]
+pub fn e2e_pressed_keys_during_startup_then_drop() -> anyhow::Result<()> {
+    for sleep_ramp in ["FETCH_EVENTS_BEFORE_ALL_KEYS_UP", "FETCH_EVENTS_BEFORE_GRAB"] {
+        // Prepare device before start, because there's no watching.
+        let name = get_random_device_name();
+        let mut output = get_virtual_device(&name)?;
+        output.device.emit(&[key_press(Key::BTN_TRIGGER_HAPPY1)])?;
+
+        // xremap won't grab any devices, but go into grabbing-state for all.
+        let ctrl = XremapController::builder()
+            .allow_stdio_errors(true)
+            // Increase range of race-condition.
+            .env_var("TEST_SLEEP", sleep_ramp)
+            .input_device(InputDeviceFilter::CustomFilter { filter: name.clone() })
+            .build()?;
+
+        output.device.emit(&[key_release(Key::BTN_TRIGGER_HAPPY1)])?;
+
+        #[cfg(target_os = "freebsd")]
+        std::thread::sleep(std::time::Duration::from_millis(300));
+
+        drop(output);
+
+        std::thread::sleep(std::time::Duration::from_millis(100));
+
+        let output = ctrl.wait_for_output()?;
+        assert_str_contains("Waiting for keys to be released on", &output.stdout);
+        assert_str_contains("Found a removed device:", &output.stdout);
+        assert_str_contains("Last device was removed, and not watching for new devices", &output.stderr);
+    }
+
+    Ok(())
+}
+
+#[test]
+pub fn e2e_pressed_keys_during_startup_then_grab() -> anyhow::Result<()> {
+    // Prepare device before start, because there's no watching.
+    let name = get_random_device_name();
+    let mut output = get_virtual_device(&name)?;
+    let mut input = Device::open(&output.path)?; // Open without grabbing
+    output.device.emit(&[key_press(Key::BTN_TRIGGER_HAPPY1)])?;
+
+    // xremap won't grab any devices, but go into grabbing-state for all.
+    let ctrl = XremapController::builder()
+        .allow_stdio_errors(true)
+        .input_device(InputDeviceFilter::CustomFilter { filter: name.clone() })
+        .build()?;
+
+    output.device.emit(&[key_release(Key::BTN_TRIGGER_HAPPY1)])?;
+    match input.grab() {
+        Ok(_) => {
+            let output = ctrl.wait_for_output()?;
+            assert_str_contains("Waiting for keys to be released on", &output.stdout);
+            assert_str_contains("busy", &output.stderr);
+            assert_str_contains("Another program might have grabbed the device", &output.stderr);
+        }
+        Err(err) => {
+            // xremap grabbed first, so can't test anything.
+            assert!(err.raw_os_error() == Some(EBUSY));
+            ctrl.kill()?;
+        }
+    };
+
+    Ok(())
 }

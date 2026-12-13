@@ -1,4 +1,4 @@
-use crate::platform::ENODEV_EVDEV;
+use crate::platform::{ENODEV_EVDEV, ENODEV_UNGRAB};
 use crate::util::{evdev_enums_to_string, print_table};
 use anyhow::bail;
 use derive_where::derive_where;
@@ -280,6 +280,12 @@ impl InputDevice {
     /// Held keys don't block: the device enters the Grabbing state and is
     /// grabbed from `fetch_events` once its keys are released.
     pub fn grab(&mut self) -> bool {
+        debug_assert!(matches!(self.state, GrabState::Ungrabbed));
+        #[cfg(debug_assertions)]
+        if std::env::var("TEST_SLEEP") == Ok("GRAB_BEFORE_ALL_KEYS_UP".into()) {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+
         match self.all_keys_up() {
             Ok(true) => self.grab_without_key_check(),
             Ok(false) => {
@@ -331,12 +337,29 @@ impl InputDevice {
         if self.state != GrabState::Grabbing {
             return Ok(events);
         }
-        if self.all_keys_up()? {
-            if !self.grab_without_key_check() {
-                // The grab failed, so report the device as gone to make the caller drop it.
+
+        #[cfg(debug_assertions)]
+        if std::env::var("TEST_SLEEP") == Ok("FETCH_EVENTS_BEFORE_ALL_KEYS_UP".into()) {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        match self.all_keys_up() {
+            Ok(true) => {
+                #[cfg(debug_assertions)]
+                if std::env::var("TEST_SLEEP") == Ok("FETCH_EVENTS_BEFORE_GRAB".into()) {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                }
+                if !self.grab_without_key_check() {
+                    // The grab failed, so report the device as gone to make the caller drop it.
+                    return Err(io::Error::from_raw_os_error(ENODEV_EVDEV));
+                }
+            }
+            Ok(false) => {}
+            Err(err) if err.raw_os_error() == Some(ENODEV_UNGRAB) => {
+                // Must be converted on FreeBSD.
                 return Err(io::Error::from_raw_os_error(ENODEV_EVDEV));
             }
-        }
+            Err(err) => Err(err)?,
+        };
         Ok(vec![])
     }
 
