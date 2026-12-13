@@ -9,7 +9,7 @@ use std::iter::repeat_with;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use xremap::private::{until, ENODEV_EVDEV, SEPARATOR};
+use xremap::private::{device_is_gone, until, SEPARATOR};
 
 pub enum InputDeviceFilter {
     NoFilter,
@@ -372,12 +372,7 @@ impl XremapController {
         match &mut self.output_device {
             Some(device) => {
                 device.ungrab().or_else(|err| {
-                    #[cfg(target_os = "freebsd")]
-                    if err.raw_os_error() == Some(xremap::private::ENODEV_UNGRAB) {
-                        return Ok(());
-                    }
-
-                    if err.raw_os_error() == Some(ENODEV_EVDEV) {
+                    if device_is_gone(&err) {
                         // Suppress when device is already gone.
                         Ok(())
                     } else {

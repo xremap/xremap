@@ -1,11 +1,11 @@
-use crate::platform::{ENODEV_EVDEV, ENODEV_UNGRAB};
+use crate::platform::{device_is_gone, ENODEV_EVDEV, ENODEV_UNGRAB};
 use crate::util::{evdev_enums_to_string, print_table};
 use anyhow::bail;
 use derive_where::derive_where;
 use evdev::uinput::VirtualDevice;
 use evdev::{AttributeSet, BusType, Device, EventType, InputEvent, InputId, KeyCode, RelativeAxisCode};
 use log::debug;
-use nix::libc::{EBUSY, ENODEV};
+use nix::libc::EBUSY;
 use std::collections::HashMap;
 use std::fs::{self, read_dir};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -294,7 +294,7 @@ impl InputDevice {
                 true
             }
             Err(err) => {
-                if err.raw_os_error() != Some(ENODEV) {
+                if !device_is_gone(&err) {
                     eprintln!("Error: {err}. Failed to check keys on: '{}'", self.device_name());
                 }
                 false
@@ -309,7 +309,7 @@ impl InputDevice {
                 self.print();
                 true
             }
-            Err(err) if err.raw_os_error() == Some(ENODEV) => {
+            Err(err) if device_is_gone(&err) => {
                 // There's no point of printing errors when devices don't exist, because
                 // this function is only called just after the information is received, that the device
                 // does exist. So it's a race-condition, where the device was quickly removed.

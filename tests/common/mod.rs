@@ -13,7 +13,7 @@ use std::iter::repeat_with;
 use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::time::Duration;
-use xremap::private::{until, until_result, ENODEV_EVDEV};
+use xremap::private::{device_is_gone, until, until_result};
 
 pub fn key_click(key: KeyCode) -> Vec<InputEvent> {
     vec![key_press(key), key_release(key)]
@@ -191,7 +191,7 @@ pub fn try_fetch_events(device: &mut Device) -> anyhow::Result<Option<Vec<InputE
     }
 
     match device.fetch_events() {
-        Err(err) if err.raw_os_error() == Some(ENODEV_EVDEV) => Ok(None),
+        Err(err) if device_is_gone(&err) => Ok(None),
         Err(err) => Err(err.into()),
         Ok(events) => Ok(Some(events.collect())),
     }
