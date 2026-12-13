@@ -4,13 +4,13 @@ use crate::config::expmap_operator::ExpmapOperator;
 use crate::config::Config;
 use crate::emit_handler::EmitHandler;
 use crate::event::Event;
-use crate::event_handler::PRESS;
 use crate::operator_double_tap::DoubleTapOperator;
 use crate::operator_oneshot::OneshotOperator;
 use crate::operator_sim::SimOperator;
 use crate::operator_throttle::ThrottleOperator;
 use crate::operators::{ActiveOperator, OperatorAction, OperatorEntry, StaticOperator};
 use crate::timeout_manager::TimeoutManager;
+use crate::KeyValue;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -54,14 +54,20 @@ impl OperatorHandler {
             let bypass = config.bypass.overwrite(expmap.bypass);
 
             for chord in &expmap.chords {
-                let operators = SimOperator::get_ops(chord.clone().finish(bypass));
+                if chord.keys.len() < 2 {
+                    panic!("There must be at least two keys for a chord.");
+                }
 
-                append(operators, &mut lookup_map, expmap);
+                // Chords need a definition for each start_key.
+                for key in &chord.keys {
+                    append(*key, SimOperator::get_ops(chord.clone().finish(bypass)), &mut lookup_map, expmap);
+                }
             }
 
             for (key, op) in &expmap.remap {
-                let operators = get_static_operators(*key, op, bypass);
-                append(operators, &mut lookup_map, expmap);
+                for operator in get_static_operators(op, bypass) {
+                    append(*key, operator, &mut lookup_map, expmap);
+                }
             }
         }
 
@@ -114,38 +120,37 @@ impl OperatorHandler {
 }
 
 /// Makes the static operators, that is needed for the given configuration file definition.
-fn get_static_operators(key: Key, op: &ExpmapOperator, bypass: bool) -> Vec<(Key, Box<dyn StaticOperator>)> {
+fn get_static_operators(op: &ExpmapOperator, bypass: bool) -> Vec<Box<dyn StaticOperator>> {
     match op {
-        ExpmapOperator::DoubleTap(dbltap) => DoubleTapOperator::get_ops(key, dbltap.clone().finish(bypass)),
-        ExpmapOperator::Throttle(definition) => ThrottleOperator::get_ops(key, definition.clone().finish(bypass)),
-        ExpmapOperator::OneShot(definition) => OneshotOperator::get_ops(key, definition.clone().finish(bypass)),
+        ExpmapOperator::DoubleTap(dbltap) => vec![DoubleTapOperator::get_ops(dbltap.clone().finish(bypass))],
+        ExpmapOperator::Throttle(definition) => vec![ThrottleOperator::get_ops(definition.clone().finish(bypass))],
+        ExpmapOperator::OneShot(definition) => vec![OneshotOperator::get_ops(definition.clone().finish(bypass))],
         ExpmapOperator::Select(operators) => operators
             .iter()
-            .flat_map(|operator| get_static_operators(key, operator, bypass))
+            .flat_map(|operator| get_static_operators(operator, bypass))
             .collect(),
     }
 }
 
 fn append(
-    operators: Vec<(Key, Box<dyn StaticOperator>)>,
+    key: Key,
+    operator: Box<dyn StaticOperator>,
     lookup_map: &mut HashMap<Key, Vec<OperatorEntry>>,
     expmap: &Expmap,
 ) {
-    for (key, operator) in operators {
-        let entry = OperatorEntry {
-            operator,
-            application: expmap.application.clone(),
-            title: expmap.window.clone(),
-        };
-        match lookup_map.get_mut(&key) {
-            Some(current) => {
-                current.push(entry);
-            }
-            None => {
-                lookup_map.insert(key, vec![entry]);
-            }
-        };
-    }
+    let entry = OperatorEntry {
+        operator,
+        application: expmap.application.clone(),
+        title: expmap.window.clone(),
+    };
+    match lookup_map.get_mut(&key) {
+        Some(current) => {
+            current.push(entry);
+        }
+        None => {
+            lookup_map.insert(key, vec![entry]);
+        }
+    };
 }
 
 #[derive(Debug)]
@@ -159,7 +164,7 @@ enum CandidateState {
 struct Candidate {
     operator: Box<dyn ActiveOperator>,
     state: CandidateState,
-    unhandled: Vec<Event>,
+    output: Vec<Event>,
 }
 
 #[derive(Debug)]
@@ -203,12 +208,6 @@ fn process_event(
                 match right.pop() {
                     // Map the event with the operator to the right.
                     Some(mut operator) => match operator.on_event(&event) {
-                        OperatorAction::Undecided => {
-                            right.push(operator);
-                        }
-                        OperatorAction::Cancel => {
-                            unreachable!()
-                        }
                         OperatorAction::Unhandled => {
                             // Move operator one to the left
                             left.push(Node::Operator(operator));
@@ -223,6 +222,9 @@ fn process_event(
                         OperatorAction::Done(events) => {
                             // Implicitly drops operator
                             unhandled_back_to_stack(events, &mut left);
+                        }
+                        OperatorAction::Undecided | OperatorAction::Cancel => {
+                            unreachable!()
                         }
                     },
 
@@ -258,7 +260,7 @@ fn process_event(
                     right.push(candidate.operator);
                 }
 
-                unhandled_back_to_stack(candidate.unhandled, &mut left);
+                unhandled_back_to_stack(candidate.output, &mut left);
             }
 
             Some(Node::CandidatesCanceled) => {
@@ -301,12 +303,12 @@ fn try_candidates(event: Event, left: &mut Vec<Node>, candidates: &mut Candidate
                     if !matches!(event, Event::Tick) {
                         todo!()
                     }
-                    candidate.unhandled.push(event.clone());
+                    candidate.output.push(event.clone());
 
                     left.push(Node::CandidateChosen(usize));
                     return;
                 } else {
-                    candidate.unhandled.push(event.clone());
+                    candidate.output.push(event.clone());
                 }
             }
             CandidateState::Matching => {
@@ -318,7 +320,7 @@ fn try_candidates(event: Event, left: &mut Vec<Node>, candidates: &mut Candidate
                         candidate.state = CandidateState::Canceled;
                     }
                     OperatorAction::Unhandled => {
-                        candidate.unhandled.push(event.clone());
+                        candidate.output.push(event.clone());
 
                         if first {
                             left.push(Node::CandidateChosen(usize));
@@ -326,7 +328,7 @@ fn try_candidates(event: Event, left: &mut Vec<Node>, candidates: &mut Candidate
                         }
                     }
                     OperatorAction::Partial(events) => {
-                        candidate.unhandled.extend(events);
+                        candidate.output.extend(events);
 
                         if first {
                             left.push(Node::CandidateChosen(usize));
@@ -334,7 +336,7 @@ fn try_candidates(event: Event, left: &mut Vec<Node>, candidates: &mut Candidate
                         }
                     }
                     OperatorAction::Done(events) => {
-                        candidate.unhandled.extend(events);
+                        candidate.output.extend(events);
                         candidate.state = CandidateState::Done;
 
                         if first {
@@ -376,7 +378,7 @@ fn static_lookup(
         }
     };
 
-    if key_event.value() != PRESS {
+    if !matches!(key_event.value, KeyValue::Press) {
         emit.push(Event::KeyEvent(device.clone(), key_event.clone()));
         return;
     }
@@ -406,7 +408,7 @@ fn static_lookup(
                 .map(|entry| Candidate {
                     operator: entry.operator.get_active(&event, timeout_manager),
                     state: CandidateState::Matching,
-                    unhandled: vec![],
+                    output: vec![],
                 })
                 .collect();
 

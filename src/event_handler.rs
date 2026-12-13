@@ -105,19 +105,20 @@ impl EventHandler {
         wmclient: &mut WMClient,
         timeout_manager: &Rc<TimeoutManager>,
     ) -> Result<Vec<Action>, Box<dyn Error>> {
+        debug_assert!(self.emit.is_empty());
+
         if let Some(handler) = &mut self.operator_handler {
             wmclient.clear_app_class_and_title();
             events = handler.map_events(events, wmclient, timeout_manager);
         };
 
-        debug_assert!(self.emit.is_empty());
         // a vector to collect mouse movement events to be able to send them all at once as one MouseMovementEventCollection.
         let mut mouse_movement_collection: Vec<RelativeEvent> = Vec::new();
         for event in events {
             wmclient.clear_app_class_and_title();
 
             if let Event::KeyEvent(_, key_event) = &event {
-                debug!("=> {}: {:?}", key_event.value(), &key_event.key);
+                debug!("=> {}: {:?}", key_event.value.display(), &key_event.key);
             }
 
             // Apply modmap
@@ -137,8 +138,7 @@ impl EventHandler {
                                 self.dispatch_actions(&actions, &key, false)?;
                             }
                             None => {
-                                if relative_event.code <= 2 {
-                                    // The relative event keycodes 1 and 2 is REL_X and REL_Y. Meaning mouse move.
+                                if relative_event.is_mouse_movement() {
                                     mouse_movement_collection.push(relative_event);
                                 } else {
                                     self.emit.push(Action::RelativeEvent(relative_event));
@@ -847,13 +847,6 @@ pub const MODIFIER_KEYS: [Key; 8] = [
     Key::KEY_LEFTMETA,
     Key::KEY_RIGHTMETA,
 ];
-
-// InputEvent#value
-pub const RELEASE: i32 = 0;
-pub const PRESS: i32 = 1;
-pub const REPEAT: i32 = 2;
-
-// ---
 
 #[derive(Debug, PartialEq)]
 enum MultiPurposeKeyStateEnum {

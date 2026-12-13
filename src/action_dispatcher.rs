@@ -5,7 +5,7 @@ use crate::main_impl::MainAction;
 use crate::throttle_emit::ThrottleEmit;
 use crate::{action::Action, event::KeyEvent};
 use anyhow::Context;
-use evdev::{uinput::VirtualDevice, EventType, InputEvent, KeyCode as Key};
+use evdev::{uinput::VirtualDevice, EventType, InputEvent};
 use log::{debug, error};
 use std::thread;
 
@@ -102,15 +102,13 @@ impl ActionDispatcher {
             throttle_emit.sleep_if_needed(key_event.key, key_event.value);
         };
 
-        debug!("{}: {:?}", key_event.value(), Key::new(key_event.code()));
+        debug!("{}: {:?}", key_event.value.display(), key_event.key);
 
-        let event = InputEvent::new_now(EventType::KEY.0, key_event.code(), key_event.value());
-        self.send_event(event)
+        self.send_event(key_event.to_event())
     }
 
     fn on_relative_event(&mut self, event: RelativeEvent) -> std::io::Result<()> {
-        let event = InputEvent::new_now(EventType::RELATIVE.0, event.code, event.value);
-        self.send_event(event)
+        self.send_event(event.to_event())
     }
 
     // Send all mouse movement events together, without any synchronization events in between.
@@ -120,11 +118,7 @@ impl ActionDispatcher {
     fn send_mousemovement_event_batch(&mut self, eventbatch: Vec<RelativeEvent>) -> std::io::Result<()> {
         let mut mousemovementbatch: Vec<InputEvent> = Vec::new();
         for mouse_movement in eventbatch {
-            mousemovementbatch.push(InputEvent::new_now(
-                EventType::RELATIVE.0,
-                mouse_movement.code,
-                mouse_movement.value,
-            ));
+            mousemovementbatch.push(mouse_movement.to_event());
         }
         self.device.emit(&mousemovementbatch)
     }

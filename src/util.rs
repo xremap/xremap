@@ -22,7 +22,7 @@ pub fn until<F: FnMut() -> bool>(mut callback: F, timeout: Duration, message: im
 }
 
 #[allow(dead_code)]
-pub fn until_value<'a, T, F: FnMut() -> Option<T>>(
+pub fn until_result<'a, T, F: FnMut() -> Result<Option<T>>>(
     mut callback: F,
     timeout: Duration,
     message: impl Into<String>,
@@ -30,7 +30,7 @@ pub fn until_value<'a, T, F: FnMut() -> Option<T>>(
     let start = Instant::now();
 
     loop {
-        match callback() {
+        match callback()? {
             None => {
                 sleep(Duration::from_millis(10));
 

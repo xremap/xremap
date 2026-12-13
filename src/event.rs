@@ -2,6 +2,7 @@ use crate::config::expmap_actions::ExpmapActions;
 use crate::device::InputDeviceInfo;
 use crate::event_handler::DISGUISED_EVENT_OFFSETTER;
 use evdev::{EventType, InputEvent, KeyCode as Key};
+use std::fmt::Display;
 use std::rc::Rc;
 
 // Input to EventHandler. This should only contain things that are easily testable.
@@ -42,20 +43,11 @@ pub enum Event {
 impl Event {
     // Convert evdev's raw InputEvent to xremap's internal Event
     pub fn new(device: Rc<InputDeviceInfo>, event: InputEvent) -> Event {
-        let event = match event.event_type() {
+        match event.event_type() {
             EventType::KEY => Event::KeyEvent(device, KeyEvent::new_with(event.code(), event.value())),
             EventType::RELATIVE => Event::RelativeEvent(device, RelativeEvent::new_with(event.code(), event.value())),
             _ => Event::OtherEvents(event),
-        };
-        event
-    }
-
-    #[allow(warnings)]
-    pub fn key_release2(device: Rc<InputDeviceInfo>, code: Key) -> Event {
-        Event::KeyEvent(device, KeyEvent::new(code, KeyValue::Release))
-    }
-    pub fn key_event2(device: Rc<InputDeviceInfo>, key_event: KeyEvent) -> Event {
-        Event::KeyEvent(device, key_event)
+        }
     }
 
     #[cfg(test)]
@@ -83,37 +75,42 @@ pub struct KeyEvent {
 }
 
 impl KeyEvent {
-    // Constructor with newer interface
     pub fn new(key: Key, value: KeyValue) -> KeyEvent {
         KeyEvent { key, value }
     }
 
-    // Constructor with legacy interface
-    pub fn new_with(code: u16, value: i32) -> KeyEvent {
-        let key = Key::new(code);
-        let value = KeyValue::new(value);
-        KeyEvent::new(key, value)
+    // From raw data, so private to reduce usage.
+    fn new_with(code: u16, value: i32) -> KeyEvent {
+        KeyEvent {
+            key: Key::new(code),
+            value: KeyValue::new(value),
+        }
     }
 
-    pub fn code(&self) -> u16 {
-        self.key.code()
-    }
-
-    pub fn value(&self) -> i32 {
-        self.value.value()
+    pub fn to_event(&self) -> InputEvent {
+        InputEvent::new_now(EventType::KEY.0, self.key.code(), self.value.value())
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct RelativeEvent {
-    pub code: u16,
-    pub value: i32,
+    code: u16,
+    value: i32,
 }
 
 // constructor for relative events.
 impl RelativeEvent {
     pub fn new_with(code: u16, value: i32) -> RelativeEvent {
         RelativeEvent { code, value }
+    }
+
+    pub fn to_event(&self) -> InputEvent {
+        InputEvent::new(EventType::RELATIVE.0, self.code, self.value)
+    }
+
+    // The relative event keycodes 1 and 2 is REL_X and REL_Y. Meaning mouse move.
+    pub fn is_mouse_movement(&self) -> bool {
+        self.code <= 2
     }
 
     /// Creates the pseudo keycode from an evdev releative event.
@@ -141,6 +138,15 @@ impl RelativeEvent {
         };
         Key(code)
     }
+
+    #[cfg(test)]
+    pub fn serialize(&self) -> String {
+        format!(
+            "RelativeEvent::new_with(RelativeAxisCode::{:?}.0, {})",
+            evdev::RelativeAxisCode(self.code),
+            self.value
+        )
+    }
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -151,6 +157,7 @@ pub enum KeyValue {
 }
 
 impl KeyValue {
+    // From raw data, so private to reduce usage.
     fn new(value: i32) -> KeyValue {
         match value {
             0 => KeyValue::Release,
@@ -167,5 +174,9 @@ impl KeyValue {
             KeyValue::Press => 1,
             KeyValue::Repeat => 2,
         }
+    }
+
+    pub fn display(&self) -> impl Display {
+        self.value()
     }
 }

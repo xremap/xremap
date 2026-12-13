@@ -1,6 +1,7 @@
 use crate::config::expmap_operator::DoubleTapDefinition;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, KeyValue};
+use crate::operator_cancel::ActiveCancelOperator;
 use crate::operators::{ActiveOperator, OperatorAction, StaticOperator};
 use crate::timeout_manager::TimeoutManager;
 use evdev::KeyCode as Key;
@@ -14,13 +15,8 @@ pub struct DoubleTapOperator {
 }
 
 impl DoubleTapOperator {
-    pub fn get_ops(key: Key, definition: DoubleTapDefinition) -> Vec<(Key, Box<dyn StaticOperator>)> {
-        vec![(
-            key.clone(),
-            Box::new(DoubleTapOperator {
-                definition: definition.clone(),
-            }),
-        )]
+    pub fn get_ops(definition: DoubleTapDefinition) -> Box<dyn StaticOperator> {
+        Box::new(DoubleTapOperator { definition })
     }
 }
 
@@ -28,6 +24,7 @@ impl StaticOperator for DoubleTapOperator {
     fn get_active(&self, event: &Event, timeout_manager: &Rc<TimeoutManager>) -> Box<dyn ActiveOperator> {
         if let Err(err) = timeout_manager.set_timeout(self.definition.timeout) {
             error!("Failed to set_timeout: {err}");
+            return Box::new(ActiveCancelOperator {});
         }
 
         match event {
@@ -48,14 +45,17 @@ impl StaticOperator for DoubleTapOperator {
 #[derive(Debug)]
 enum State {
     New,
+    // Press event was seen.
     Pressed,
+    // Press and release events were seen.
     Tapped,
+    // Press, release and press events were seen.
     Emitted,
     Done,
 }
 
 #[derive(Debug)]
-pub struct ActiveDoubleTapOperator {
+struct ActiveDoubleTapOperator {
     key: Key,
     definition: DoubleTapDefinition,
     // Time of the first press
@@ -71,8 +71,8 @@ impl ActiveOperator for ActiveDoubleTapOperator {
                 self.state = State::Pressed;
                 OperatorAction::Undecided
             }
-            State::Pressed | State::Emitted if self.key == key_event.key => {
-                // Suppress spurious press
+            State::Pressed if self.key == key_event.key => {
+                // Spurious
                 OperatorAction::Undecided
             }
             State::Tapped if self.key == key_event.key => {
@@ -84,6 +84,10 @@ impl ActiveOperator for ActiveDoubleTapOperator {
                 self.state = State::Emitted;
 
                 OperatorAction::Partial(events)
+            }
+            State::Emitted if self.key == key_event.key => {
+                // Spurious
+                OperatorAction::Partial(vec![])
             }
             // Buffer events when matching
             State::Pressed | State::Tapped => {
@@ -107,7 +111,7 @@ impl ActiveOperator for ActiveDoubleTapOperator {
                 OperatorAction::Undecided
             }
             State::Tapped if self.key == key_event.key => {
-                // Suppress spurious release
+                // Spurious
                 OperatorAction::Undecided
             }
             State::Tapped | State::Pressed => {
