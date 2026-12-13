@@ -689,7 +689,6 @@ fn handle_input_events(
     plugin: &mut impl Plugin,
 ) -> anyhow::Result<Option<MainAction>> {
     let info = Rc::new(input_device.to_info());
-    let emits_repeat = input_device.emits_repeat();
     let events = match input_device.fetch_events() {
         Err(err) if err.raw_os_error() == Some(ENODEV_EVDEV) => {
             // The device doesn't exist anymore.
@@ -700,11 +699,13 @@ fn handle_input_events(
 
     let input_events: Vec<Event> = events.map(|e| Event::new(info.clone(), e)).collect();
 
-    // Devices that repeat keys themselves are left alone.
-    if let (Some(key_repeater), false) = (key_repeater, emits_repeat) {
-        for event in &input_events {
-            if let Event::KeyEvent(device, key_event) = event {
-                key_repeater.on_key_event(device, key_event)?;
+    if let Some(key_repeater) = key_repeater {
+        // Devices that repeat keys themselves are left alone.
+        if !input_device.emits_repeat() {
+            for event in &input_events {
+                if let Event::KeyEvent(device, key_event) = event {
+                    key_repeater.on_key_event(device, key_event)?;
+                }
             }
         }
     }
