@@ -394,15 +394,21 @@ impl XremapController {
 
     /// Run ipc command by running xremap-cli subcommand.
     pub fn ipc_client(&self, cmds: Vec<&str>) -> anyhow::Result<String> {
-        self.ipc_client_with(cmds, true)
+        let stdio = self.ipc_client_with(cmds)?;
+        assert_eq!(stdio.stderr, "");
+        Ok(stdio.stdout)
     }
 
     /// Run an ipc command that is expected to fail, returning its `err` reply.
     pub fn ipc_client_failure(&self, cmds: Vec<&str>) -> anyhow::Result<String> {
-        self.ipc_client_with(cmds, false)
+        let stdio = self.ipc_client_with(cmds)?;
+        // A failing subcommand prints the `err` reply on stdout and exits
+        // non-zero; the client also reports the failure on stderr.
+        assert!(stdio.stdout.starts_with("err "), "stdout should start with 'err': {:?}", stdio);
+        Ok(stdio.stdout)
     }
 
-    fn ipc_client_with(&self, cmds: Vec<&str>, expect_success: bool) -> anyhow::Result<String> {
+    pub fn ipc_client_with(&self, cmds: Vec<&str>) -> anyhow::Result<Output> {
         let mut builder = XremapController::builder();
 
         builder.config_file = None;
@@ -417,15 +423,7 @@ impl XremapController {
             .not_open_for_fetch()
             .build()?;
 
-        let stdio = ctrl.wait_for_output()?;
-        if expect_success {
-            assert_eq!(stdio.stderr, "");
-        } else {
-            // A failing subcommand prints the `err` reply on stdout and exits
-            // non-zero; the client also reports the failure on stderr.
-            assert!(stdio.stdout.starts_with("err "), "stdout should start with 'err': {:?}", stdio);
-        }
-        Ok(stdio.stdout)
+        ctrl.wait_for_output()
     }
 
     pub fn emit_events(&mut self, events: &[InputEvent]) -> anyhow::Result<()> {
