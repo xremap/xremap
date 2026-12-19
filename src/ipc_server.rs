@@ -208,11 +208,6 @@ pub enum IpcCommand {
         /// Restore the previous clipboard contents afterwards.
         restore: bool,
     },
-    /// Scroll by `amount` lines (REL_WHEEL) or columns (REL_HWHEEL).
-    Wheel {
-        horizontal: bool,
-        amount: i32,
-    },
     Type {
         text: String,
         layout: Option<String>,
@@ -274,7 +269,12 @@ fn injection_disabled() -> (Option<IpcCommand>, Reply) {
 
 /// Pure command handling, testable without a socket.
 /// Returns the command to apply in the main loop (if any) and the reply.
-pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (Option<IpcCommand>, Reply) {
+pub fn handle_command(
+    line: &str,
+    current_mode: &str,
+    inject_enabled: bool,
+    enable_wheel: bool,
+) -> (Option<IpcCommand>, Reply) {
     let request: ClientCommand = match serde_json::from_str(line) {
         Ok(request) => request,
         Err(err) => return (None, Reply::Err(describe_parse_error(err))),
@@ -337,11 +337,20 @@ pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (
             if !inject_enabled {
                 return injection_disabled();
             }
+            // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
+            // axis, and emitting an unregistered axis is silently dropped by
+            // the kernel. Fail loudly instead of replying `ok` for no effect.
+            if !enable_wheel {
+                return (
+                    None,
+                    Reply::Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into()),
+                );
+            }
             (
-                Some(IpcCommand::Wheel {
-                    horizontal: false,
+                Some(IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(
+                    RelativeAxisCode::REL_WHEEL.0,
                     amount,
-                }),
+                )))),
                 Reply::Ok,
             )
         }
@@ -349,11 +358,17 @@ pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (
             if !inject_enabled {
                 return injection_disabled();
             }
+            if !enable_wheel {
+                return (
+                    None,
+                    Reply::Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into()),
+                );
+            }
             (
-                Some(IpcCommand::Wheel {
-                    horizontal: true,
+                Some(IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(
+                    RelativeAxisCode::REL_HWHEEL.0,
                     amount,
-                }),
+                )))),
                 Reply::Ok,
             )
         }
