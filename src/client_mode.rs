@@ -193,17 +193,14 @@ where
 fn read_stdin_text() -> anyhow::Result<String> {
     let mut bytes = Vec::new();
     std::io::stdin().read_to_end(&mut bytes)?;
-    String::from_utf8(bytes).map_err(|_| anyhow!("stdin is not valid UTF-8"))
-}
-
-/// CRLF and lone CR become LF: xremap can inject Enter but has no CR key.
-fn normalize_newlines(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\r', "\n")
+    String::from_utf8(bytes)
+        .map(|text| text.replace("\r\n", "\n").replace('\r', "\n"))
+        .map_err(|_| anyhow!("stdin is not valid UTF-8"))
 }
 
 /// Send one subcommand to a running xremap and print the reply. Exit code is
 /// non-zero when the command fails.
-pub fn run(command: ClientCommand, socket: Option<PathBuf>) -> anyhow::Result<()> {
+pub fn run(mut command: ClientCommand, socket: Option<PathBuf>) -> anyhow::Result<()> {
     let path = socket
         .or_else(|| std::env::var("XREMAP_SOCKET").ok().map(PathBuf::from))
         .unwrap_or_else(crate::ipc_server::default_socket_path);
@@ -214,50 +211,11 @@ pub fn run(command: ClientCommand, socket: Option<PathBuf>) -> anyhow::Result<()
 
     // `type --stdin` reads the text here; JSON strings carry newlines, so no
     // protocol-level escaping is needed.
-    let command = match command {
-        ClientCommand::Paste {
-            paste,
-            restore,
-            stdin,
-            text,
-        } => {
-            let text = if stdin {
-                vec![normalize_newlines(&read_stdin_text()?)]
-            } else if text.is_empty() {
-                anyhow::bail!("missing TEXT (or use --stdin)");
-            } else {
-                text
-            };
-            ClientCommand::Paste {
-                paste,
-                restore,
-                stdin: false,
-                text,
-            }
+    match &mut command {
+        ClientCommand::Type { text, stdin: true, .. } | ClientCommand::Paste { text, stdin: true, .. } => {
+            *text = vec![read_stdin_text()?];
         }
-        ClientCommand::Type {
-            layout,
-            variant,
-            method,
-            stdin,
-            text,
-        } => {
-            let text = if stdin {
-                vec![normalize_newlines(&read_stdin_text()?)]
-            } else if text.is_empty() {
-                anyhow::bail!("missing TEXT (or use --stdin)");
-            } else {
-                text
-            };
-            ClientCommand::Type {
-                layout,
-                variant,
-                method,
-                stdin: false,
-                text,
-            }
-        }
-        command => command,
+        _ => {}
     };
 
     let line = serde_json::to_string(&command)?;
