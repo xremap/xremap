@@ -7,6 +7,10 @@ use evdev::KeyCode as Key;
 /// This build has no `type` command (see the `ipc-type` feature).
 pub const AVAILABLE: bool = false;
 
+pub fn typist_available() -> bool {
+    false
+}
+
 /// How characters would be produced; kept so the request parser and the
 /// client keep one wire format across builds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

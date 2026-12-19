@@ -763,6 +763,8 @@ impl Drop for IpcServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "ipc-type")]
+    use crate::typist::typist_available;
 
     fn cmd(line: &str, mode: &str, inject: bool) -> (Option<IpcCommand>, Reply) {
         handle_command(line, mode, inject, &mut Typist::new())
@@ -1356,7 +1358,7 @@ mod tests {
     #[test]
     #[cfg(feature = "ipc-type")]
     fn type_builds_raw_combos() {
-        if !crate::typist::available() {
+        if !typist_available() {
             return;
         }
         let (command, reply) = cmd(&request("type", r#""text":"aA","layout":"us""#), "insert", true);
@@ -1384,7 +1386,7 @@ mod tests {
     #[test]
     #[cfg(feature = "ipc-type")]
     fn type_reports_unsupported_character_with_layout_method() {
-        if !crate::typist::available() {
+        if !typist_available() {
             return;
         }
         let (command, reply) =
@@ -1399,7 +1401,7 @@ mod tests {
     #[test]
     #[cfg(feature = "ipc-type")]
     fn type_falls_back_to_unicode_by_default() {
-        if !crate::typist::available() {
+        if !typist_available() {
             return;
         }
         // 中 = U+4E2D → Ctrl+Shift+U 4 e 2 d Enter
@@ -1427,7 +1429,7 @@ mod tests {
     #[test]
     #[cfg(feature = "ipc-type")]
     fn type_keeps_whitespace_verbatim() {
-        if !crate::typist::available() {
+        if !typist_available() {
             return;
         }
         // JSON carries the text verbatim, including leading and trailing
@@ -1445,7 +1447,7 @@ mod tests {
     #[test]
     #[cfg(feature = "ipc-type")]
     fn long_type_text_fits_the_line_cap() {
-        if !crate::typist::available() {
+        if !typist_available() {
             return;
         }
         let text = "a".repeat(MAX_TYPE_CHARS);
@@ -1462,7 +1464,7 @@ mod tests {
     #[test]
     #[cfg(feature = "ipc-type")]
     fn type_carries_newlines_and_unicode_verbatim() {
-        if !crate::typist::available() {
+        if !typist_available() {
             return;
         }
         // JSON escaping carries newlines without any protocol-level escape.

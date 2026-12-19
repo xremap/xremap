@@ -40,6 +40,13 @@ use compose_status::{
     XKB_COMPOSE_COMPILE_NO_FLAGS, XKB_COMPOSE_COMPOSED, XKB_COMPOSE_COMPOSING, XKB_COMPOSE_STATE_NO_FLAGS,
 };
 
+/// Whether this build supports the IPC `type` command (it is compiled in).
+pub const AVAILABLE: bool = true;
+
+pub fn typist_available() -> bool {
+    Keymap::compile("us", "").is_some()
+}
+
 /// One way a character can be typed, tried in the user's priority order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypingMethod {
@@ -209,18 +216,6 @@ impl Default for Typist {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Whether this build supports the IPC `type` command (it is compiled in).
-pub const AVAILABLE: bool = true;
-
-/// Whether keymap compilation works in this environment. libxkbcommon is
-/// linked at build time, so the only runtime prerequisite left is the system
-/// keymap data (xkeyboard-config); when it is missing, injection commands
-/// report an error instead of typing wrong characters.
-#[cfg(test)]
-pub fn available() -> bool {
-    Keymap::compile("us", "").is_some()
 }
 
 impl Typist {
@@ -514,12 +509,8 @@ impl Keymap {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
-
-    fn typist_available() -> bool {
-        available()
-    }
 
     /// Dead-key sequences are resolved through the system Compose table; when
     /// no Compose file is installed (some FreeBSD images, minimal containers)
