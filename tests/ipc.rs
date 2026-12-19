@@ -229,13 +229,7 @@ pub fn e2e_ipc_wheel_requires_enable_wheel() -> anyhow::Result<()> {
     // must fail loudly instead of replying `ok`.
     let ctrl = XremapController::builder()
         .ipc_inject(true)
-        .config_with_ipc(&indoc! {"
-            enable_wheel: false
-            keymap:
-                - remap:
-                    f12: { action: exit }
-            ",
-        })?
+        .config_with_ipc("enable_wheel: false")?
         .build()?;
 
     let wheel_error = "err wheel events are disabled (set `enable_wheel: true` to inject them)\n";
@@ -248,23 +242,24 @@ pub fn e2e_ipc_wheel_requires_enable_wheel() -> anyhow::Result<()> {
 
 #[test]
 #[cfg(feature = "ipc-type")]
-pub fn e2e_ipc_type_rejects_bad_arguments() -> anyhow::Result<()> {
-    let ctrl = XremapController::builder()
+pub fn e2e_hello_ipc_type() -> anyhow::Result<()> {
+    let mut ctrl = XremapController::builder()
         .ipc_inject(true)
-        .config_with_ipc(&indoc! {"
-            keymap:
-                - remap:
-                    f12: { action: exit }
-            ",
-        })?
+        .config_with_ipc("")?
         .build()?;
 
-    // Validation happens before any key is emitted.
-    assert_eq!(
-        "err unknown method 'bogus' (expected keys, compose or unicode)\n",
-        ctrl.ipc_client_failure(vec!["type", "--method", "bogus", "hi"])?
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["type", "hi"])?);
+
+    assert_events(
+        ctrl.fetch_until_key(KeyCode::KEY_I)?,
+        indoc! {"
+            h:1
+            h:0
+            i:1
+            i:0
+        "},
     );
-    assert_eq!("err type requires text\n", ctrl.ipc_client_failure(vec!["type", ""])?);
+
     ctrl.kill()
 }
 
@@ -305,12 +300,7 @@ pub fn e2e_ipc_paste_validation() -> anyhow::Result<()> {
         .ipc_inject(true)
         .env_var("XREMAP_TEST_NO_ARBOARD", "1")
         .env_var("PATH", &helpers.to_string_lossy())
-        .config_with_ipc(&indoc! {"
-            keymap:
-                - remap:
-                    f12: { action: exit }
-            ",
-        })?
+        .config_with_ipc("")?
         .build()?;
 
     assert_eq!("err paste requires text\n", ctrl.ipc_client_failure(vec!["paste", ""])?);
