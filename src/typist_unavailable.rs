@@ -2,7 +2,7 @@
 //! is not compiled in instead of linking libxkbcommon. The other IPC commands
 //! are unaffected.
 
-use evdev::KeyCode as Key;
+use crate::ipc_server::Combo;
 
 /// This build has no `type` command (see the `ipc-type` feature).
 pub const AVAILABLE: bool = false;
@@ -55,13 +55,6 @@ impl Default for MethodList {
     }
 }
 
-/// A character that can be typed: the key to press and the modifiers to hold.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CharCombo {
-    pub modifiers: Vec<Key>,
-    pub key: Key,
-}
-
 pub struct Typist;
 
 impl Typist {
@@ -76,7 +69,7 @@ impl Typist {
         _variant: Option<&str>,
         _methods: &MethodList,
         _text: &str,
-    ) -> Result<Vec<CharCombo>, String> {
+    ) -> Result<Vec<Combo>, String> {
         Err("type support is not compiled in (build with `--features ipc-type`)".to_string())
     }
 }

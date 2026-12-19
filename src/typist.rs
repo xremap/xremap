@@ -11,6 +11,7 @@
 //! xkeyboard-config data), `type` reports an error instead of silently typing
 //! the wrong characters.
 
+use crate::ipc_server::Combo;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -97,19 +98,12 @@ impl Default for MethodList {
     }
 }
 
-/// A character that can be typed: the key to press and the modifiers to hold.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CharCombo {
-    pub modifiers: Vec<Key>,
-    pub key: Key,
-}
-
 /// One (keysym, character, combo) combination the layout offers.
 struct Candidate {
     keysym: u32,
     /// `None` for keys that produce no character on their own (dead keys).
     ch: Option<char>,
-    combo: CharCombo,
+    combo: Combo,
 }
 
 #[derive(PartialEq)]
@@ -198,9 +192,9 @@ struct Keymap {
     keymap: *mut xkb_keymap,
     state: *mut xkb_state,
     /// Characters produced by a single key press.
-    chars: HashMap<char, CharCombo>,
+    chars: HashMap<char, Combo>,
     /// Characters that need a dead-key sequence (`´` then `e` for `é`).
-    sequences: HashMap<char, Vec<CharCombo>>,
+    sequences: HashMap<char, Vec<Combo>>,
 }
 
 impl Drop for Keymap {
@@ -234,7 +228,7 @@ impl Typist {
         variant: Option<&str>,
         methods: &MethodList,
         text: &str,
-    ) -> Result<Vec<CharCombo>, String> {
+    ) -> Result<Vec<Combo>, String> {
         let layout = layout
             .map(str::to_string)
             .or_else(|| std::env::var("XKB_DEFAULT_LAYOUT").ok().filter(|l| !l.is_empty()))
@@ -251,7 +245,7 @@ impl Typist {
         for ch in text.chars() {
             // Newline and tab are dedicated keys on every layout.
             if let Some(key) = literal_key(ch) {
-                combos.push(CharCombo { modifiers: vec![], key });
+                combos.push(Combo { modifiers: vec![], key });
                 continue;
             }
             combos.extend(keymap.combo_for(methods, ch)?);
@@ -272,7 +266,7 @@ impl Typist {
 impl Keymap {
     /// Resolve one character by trying the methods in the user's priority
     /// order; the first method that can type it wins.
-    fn combo_for(&self, methods: &MethodList, ch: char) -> Result<Vec<CharCombo>, String> {
+    fn combo_for(&self, methods: &MethodList, ch: char) -> Result<Vec<Combo>, String> {
         for method in &methods.0 {
             match method {
                 TypingMethod::Keys => {
@@ -311,7 +305,7 @@ impl Keymap {
     /// `Ctrl+Shift+U`, the hex digits of the codepoint, then Enter.
     /// This is the X11/XKB Unicode input convention that GTK, Qt, Chromium and
     /// Electron-based applications implement.
-    fn unicode_combo(&self, ch: char) -> Option<Vec<CharCombo>> {
+    fn unicode_combo(&self, ch: char) -> Option<Vec<Combo>> {
         let digits = format!("{:x}", ch as u32);
         let mut combos = Vec::with_capacity(digits.len() + 2);
         // Note: on layouts where `u` sits on the AltGr level this produces
@@ -324,11 +318,11 @@ impl Keymap {
                 modifiers.push(modifier);
             }
         }
-        combos.push(CharCombo { modifiers, key: u.key });
+        combos.push(Combo { modifiers, key: u.key });
         for digit in digits.chars() {
             combos.push(self.chars.get(&digit)?.clone());
         }
-        combos.push(CharCombo {
+        combos.push(Combo {
             modifiers: vec![],
             key: Key::KEY_ENTER,
         });
@@ -382,7 +376,7 @@ impl Keymap {
             }
 
             let candidates = Self::candidates(keymap, state, masks);
-            let mut chars: HashMap<char, CharCombo> = HashMap::new();
+            let mut chars: HashMap<char, Combo> = HashMap::new();
             for candidate in &candidates {
                 if let Some(ch) = candidate.ch {
                     // The simplest combination wins: `a` stays unshifted even
@@ -433,7 +427,7 @@ impl Keymap {
                     0 => None,
                     utf32 => char::from_u32(utf32).filter(|ch| !ch.is_control()),
                 };
-                let combo = CharCombo {
+                let combo = Combo {
                     modifiers: modifier_keys.to_vec(),
                     key: Key::new(keycode.saturating_sub(8) as u16),
                 };
@@ -459,8 +453,8 @@ impl Keymap {
     /// Characters that no single key produces but that a dead-key sequence
     /// does, resolved through the system Compose table: `´` then `e` gives
     /// `é`, and three-part sequences such as `^` `´` `a` give `ấ`.
-    unsafe fn build_sequences(context: *mut xkb_context, candidates: &[Candidate]) -> HashMap<char, Vec<CharCombo>> {
-        let mut sequences: HashMap<char, Vec<CharCombo>> = HashMap::new();
+    unsafe fn build_sequences(context: *mut xkb_context, candidates: &[Candidate]) -> HashMap<char, Vec<Combo>> {
+        let mut sequences: HashMap<char, Vec<Combo>> = HashMap::new();
         let table = load_compose_table(context);
         if table.is_null() {
             return sequences;
