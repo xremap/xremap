@@ -447,7 +447,7 @@ impl InputDevice {
         let switches = evdev_enums_to_string(self.device.supported_switches().unwrap_or_default());
 
         println!("{}", self.device_name());
-        println!("");
+        println!();
         println!("  Path:            {}", self.path.display());
         println!("  Type:            {}", self.bus_type());
         println!(
@@ -464,7 +464,7 @@ impl InputDevice {
         println!("  Absolute axes:   {}", absolute);
         println!("  Leds:            {}", leds);
         println!("  Switches:        {}", switches);
-        println!("");
+        println!();
     }
 }
 

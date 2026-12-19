@@ -86,7 +86,7 @@ fn traverse_actions(actions: &Vec<KeymapAction>) -> anyhow::Result<()> {
         match action {
             KeymapAction::Remap(remap) => {
                 for (_, actions) in &remap.remap {
-                    traverse_actions(&actions)?;
+                    traverse_actions(actions)?;
                 }
             }
             KeymapAction::KeyCombo(key_combo) | KeymapAction::WithMark(key_combo) => {
@@ -109,13 +109,11 @@ fn check_specific_actions(actions: &Vec<KeymapAction>) -> anyhow::Result<()> {
             bail!("Actions after exit or reload are not allowed.")
         }
 
-        if let KeymapAction::Action(inner_action) = action {
-            match inner_action {
-                ActionWithoutArgs::Exit | ActionWithoutArgs::Reload | ActionWithoutArgs::ReloadConfig => {
-                    actions_allowed = false;
-                }
-                _ => {}
-            };
+        if let KeymapAction::Action(
+            ActionWithoutArgs::Exit | ActionWithoutArgs::Reload | ActionWithoutArgs::ReloadConfig,
+        ) = action
+        {
+            actions_allowed = false;
         }
     }
 

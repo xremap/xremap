@@ -249,7 +249,7 @@ pub fn build_client(log_window_changes: bool, desktop: Desktop) -> WMClient {
 
 pub fn auto_select_client(clients: Vec<(Desktop, &str, ClintThunk)>, log_window_changes: bool) -> WMClient {
     // Desktop chosen at compile time
-    if clients.len() == 0 {
+    if clients.is_empty() {
         return WMClient::new("none", Box::new(null_client::NullClient), log_window_changes);
     } else if clients.len() == 1 {
         let (_, name, client) = clients.into_iter().next().unwrap();
@@ -283,7 +283,7 @@ pub fn auto_select_client(clients: Vec<(Desktop, &str, ClintThunk)>, log_window_
     debug!("Client-select-time: {:?}", Instant::now().duration_since(start_time));
 
     // Take the first supported
-    for (name, client) in supported_clients {
+    if let Some((name, client)) = supported_clients.into_iter().next() {
         info!("Using client: {:?}", name);
         return WMClient::new(name, client, log_window_changes);
     }

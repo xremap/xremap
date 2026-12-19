@@ -82,7 +82,9 @@ impl EventHandler {
         assert!(self.matching_state.override_timeout_actions.is_none());
         assert!(self.emit.is_empty());
 
-        self.operator_handler.as_ref().map(|op| op.assert_base_state());
+        if let Some(op) = self.operator_handler.as_ref() {
+            op.assert_base_state()
+        }
     }
 
     /// Switch the active mode from an external control channel (IPC socket).
@@ -118,7 +120,7 @@ impl EventHandler {
             wmclient.clear_app_class_and_title();
 
             if let Event::KeyEvent(_, key_event) = &event {
-                debug!("=> {}: {:?}", key_event.value.display(), &key_event.key);
+                debug!("=> {}: {:?}", key_event.value.display(), key_event.key);
             }
 
             // Apply modmap
@@ -170,7 +172,7 @@ impl EventHandler {
             self.emit
                 .push(Action::MouseMovementEventCollection(mouse_movement_collection));
         }
-        Ok(self.emit.drain(..).collect())
+        Ok(std::mem::take(&mut self.emit))
     }
 
     // Handle EventType::KEY
@@ -378,8 +380,8 @@ impl EventHandler {
         if !pressed_keys.is_empty() {
             let mut flushed: Vec<Event> = vec![];
 
-            for (_, state) in self.multi_purpose_keys.iter_mut() {
-                flushed.extend(state.interrupted_by_press(device, &*pressed_keys));
+            for state in self.multi_purpose_keys.values_mut() {
+                flushed.extend(state.interrupted_by_press(device, &pressed_keys));
             }
 
             // Take key presses, that comes from the multi purpose keys.
@@ -443,7 +445,7 @@ impl EventHandler {
     ) -> Result<Vec<Event>, Box<dyn Error>> {
         match &event {
             Event::KeyEvent(device, key_event) => {
-                let mut events = self.on_modmap_key_event(config, key_event, &device, wmclient)?;
+                let mut events = self.on_modmap_key_event(config, key_event, device, wmclient)?;
 
                 self.maintain_pressed_keys(key_event.key, key_event.value, &mut events);
 
@@ -458,7 +460,7 @@ impl EventHandler {
                 let pressed = vec![relative_event.to_disguised_key()];
 
                 let mut events = vec![];
-                for (_, state) in self.multi_purpose_keys.iter_mut() {
+                for state in self.multi_purpose_keys.values_mut() {
                     events.extend(state.interrupted_by_press(device, &pressed));
                 }
 
@@ -501,7 +503,7 @@ impl EventHandler {
                     }
                 }
 
-                return Ok(self.dispatch_to_modmap_operator(key_action.clone(), key_event, device)?);
+                return self.dispatch_to_modmap_operator(key_action.clone(), key_event, device);
             }
         }
         // Nothing matched
@@ -592,7 +594,7 @@ impl EventHandler {
                 if entry.exact_match && !exact_match {
                     continue;
                 }
-                let (extra_modifiers, missing_modifiers) = Self::diff_modifiers(&pressed_modifiers, &entry.modifiers);
+                let (extra_modifiers, missing_modifiers) = Self::diff_modifiers(pressed_modifiers, &entry.modifiers);
                 if (exact_match && !extra_modifiers.is_empty()) || !missing_modifiers.is_empty() {
                     continue;
                 }
@@ -784,7 +786,7 @@ impl EventHandler {
     }
 
     // Return (extra_modifiers, missing_modifiers)
-    fn diff_modifiers(current: &Vec<Key>, target: &[Modifier]) -> (Vec<Key>, Vec<Key>) {
+    fn diff_modifiers(current: &[Key], target: &[Modifier]) -> (Vec<Key>, Vec<Key>) {
         let extra_modifiers: Vec<Key> = current
             .iter()
             .filter(|modifier| !contains_modifier(target, modifier))
@@ -1003,13 +1005,13 @@ fn dispatch_simple_actions(
         EventHandler::dispatch_action(
             emitted_modifiers,
             matching_state,
-            &action,
+            action,
             // Dummy, only used for nested remap
             &Key::KEY_UNKNOWN,
             // Dummy, only used for nested remap
             false,
             // Dummy, only used for exact_match/inexact_match.
-            &mut HashSet::new(),
+            &HashSet::new(),
             // Dummy, only used for nested remap
             false,
             emit,
@@ -1074,10 +1076,8 @@ impl MatchingState {
             .collect();
 
         // Empty if the key isn't defined in any of the nested remaps, that are active.
-        if !entries.is_empty() {
-            if !mod_trigger {
-                self.remove_override()?;
-            }
+        if !entries.is_empty() && !mod_trigger {
+            self.remove_override()?;
         }
 
         Ok(Some(entries))

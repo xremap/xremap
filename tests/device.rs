@@ -21,7 +21,7 @@ pub fn test_no_input_device_match() {
 
     assert_err(
         "Failed to prepare input devices: No device was selected!",
-        select_input_devices(&device_filter, &vec![], false, false, "own_device"),
+        select_input_devices(&device_filter, &[], false, false, "own_device"),
     );
 }
 
@@ -33,9 +33,9 @@ pub fn test_device_filter_overwrites_keyboard_and_mouse_check() -> Result<()> {
     let _ = wait_for_device(&name)?;
 
     // Selects the device, because filter overwrites the automatic selection rules.
-    let names: Vec<String> = select_input_devices(&[name.clone()], &vec![], false, false, "own_device")?
-        .iter()
-        .map(|(_, device)| device.device_name().to_string())
+    let names: Vec<String> = select_input_devices(std::slice::from_ref(&name), &[], false, false, "own_device")?
+        .values()
+        .map(|device| device.device_name().to_string())
         .collect();
 
     assert_eq!(vec![name], names);
@@ -127,7 +127,7 @@ pub fn help_test_wait_for_all_keys_up(two_keys: bool, expected: &str) -> Result<
 
     // The release event was not swallowed by xremap
     let events = try_fetch_events(&mut input)?.unwrap();
-    assert_events(events, &expected);
+    assert_events(events, expected);
 
     ctrl.kill()
 }

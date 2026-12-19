@@ -352,7 +352,7 @@ pub fn xremap_cli(mut plugin: impl Plugin) -> anyhow::Result<()> {
                         if config.notifications {
                             mainctrl.show_popup("Config error", Some(&err.to_string()));
                         }
-                        println!("Config error: {}", err.to_string());
+                        println!("Config error: {}", err);
                         continue 'event_loop;
                     }
                 },
@@ -398,30 +398,28 @@ fn event_loop(
     'event_loop: loop {
         let readable_fds = select_readable(
             input_devices.values(),
-            &device_watcher,
-            &config_watcher,
+            device_watcher,
+            config_watcher,
             ipc,
             &handler,
-            &timeout_manager,
+            timeout_manager,
             key_repeater,
         )?;
 
         if readable_fds.contains(&handler.as_fd().as_raw_fd()) {
-            match handle_events(handler, dispatcher, &config, vec![Event::OverrideTimeout], mainctrl, plugin) {
+            match handle_events(handler, dispatcher, config, vec![Event::OverrideTimeout], mainctrl, plugin) {
                 Ok(None) => {}
                 Ok(Some(main_action)) => return Ok(main_action),
                 Err(error) => println!("Error on remap timeout: {error}"),
             };
         }
 
-        if readable_fds.contains(&timeout_manager.as_fd().as_raw_fd()) {
-            if timeout_manager.need_timeout()? {
-                match handle_events(handler, dispatcher, config, vec![Event::Tick], mainctrl, plugin) {
-                    Ok(None) => {}
-                    Ok(Some(main_action)) => return Ok(main_action),
-                    Err(error) => println!("Error on timeout: {error}"),
-                };
-            }
+        if readable_fds.contains(&timeout_manager.as_fd().as_raw_fd()) && timeout_manager.need_timeout()? {
+            match handle_events(handler, dispatcher, config, vec![Event::Tick], mainctrl, plugin) {
+                Ok(None) => {}
+                Ok(Some(main_action)) => return Ok(main_action),
+                Err(error) => println!("Error on timeout: {error}"),
+            };
         }
 
         for input_device in input_devices.values_mut() {
@@ -430,7 +428,7 @@ fn event_loop(
             }
 
             if let Some(main_action) =
-                handle_input_events(input_device, key_repeater, handler, dispatcher, &config, mainctrl, plugin)?
+                handle_input_events(input_device, key_repeater, handler, dispatcher, config, mainctrl, plugin)?
             {
                 return Ok(main_action);
             }
@@ -450,22 +448,26 @@ fn event_loop(
         }
 
         if let Some(ipc) = ipc {
-            match ipc.handle(&readable_fds, handler, dispatcher, config, mainctrl)? {
-                Some(action) => return Ok(action),
-                None => {} // No main action.
-            };
+            if let Some(action) = ipc.handle(&readable_fds, handler, dispatcher, config, mainctrl)? {
+                return Ok(action);
+            }
         }
 
         if let Some(device_watcher) = &device_watcher {
             if let Ok(events) = device_watcher.read_events() {
-                handle_device_changes(events, input_devices, &device_filter, &ignore_filter, mouse, &own_device);
+                handle_device_changes(events, input_devices, device_filter, ignore_filter, mouse, own_device);
             }
         }
 
         if let Some(config_watcher) = config_watcher.as_mut() {
             match config_watcher.handle(readable_fds) {
                 Ok(Some(action)) => return Ok(action),
-                _ => {}
+                Ok(None) => {}
+                Err(err) =>
+                {
+                    #[cfg(debug_assertions)]
+                    Err(err)?
+                }
             };
             continue 'event_loop;
         }
@@ -776,7 +778,7 @@ fn handle_device_changes(
     // A problem that could occur is an old device in `input_devices` which is stale.
     // So ignoring an event for that path would be incorrect. But `handle_input_events` removes
     // the devices reliably, before this function gets an event for a new devive on the same path.
-    let mut ignore: Vec<PathBuf> = input_devices.iter().map(|(path, _)| path).cloned().collect();
+    let mut ignore: Vec<PathBuf> = input_devices.keys().cloned().collect();
 
     input_devices.extend(events.into_iter().filter_map(|path| {
         if ignore.contains(&path) {

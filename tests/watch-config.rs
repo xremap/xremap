@@ -14,7 +14,7 @@ pub fn e2e_watch_config() -> anyhow::Result<()> {
     let mut ctrl = XremapController::builder().watch_config("")?.build()?;
 
     std::fs::write(
-        &ctrl.get_config_file(),
+        ctrl.get_config_file(),
         indoc! {"
           keymap:
             - remap:
@@ -24,7 +24,7 @@ pub fn e2e_watch_config() -> anyhow::Result<()> {
 
     std::thread::sleep(std::time::Duration::from_millis(20));
 
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12)])?;
 
     assert_events(
         ctrl.fetch()?,
@@ -51,7 +51,7 @@ pub fn e2e_old_config_remains_active_when_error() -> anyhow::Result<()> {
             "})?
         .build()?;
 
-    std::fs::write(&ctrl.get_config_file(), "partial_config")?;
+    std::fs::write(ctrl.get_config_file(), "partial_config")?;
 
     std::thread::sleep(std::time::Duration::from_millis(20));
 
@@ -59,7 +59,7 @@ pub fn e2e_old_config_remains_active_when_error() -> anyhow::Result<()> {
     // two events. One with an empty file and one with the new content.
     // This means xremap drops the old and replaces it with a 'blank' config,
     // instead of leaving the old in place.
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
 
     assert_events(
         ctrl.fetch()?,
@@ -71,7 +71,7 @@ pub fn e2e_old_config_remains_active_when_error() -> anyhow::Result<()> {
 
     // Successful config can be restored
     std::fs::write(
-        &ctrl.get_config_file(),
+        ctrl.get_config_file(),
         indoc! {"
           keymap:
             - remap:
@@ -81,7 +81,7 @@ pub fn e2e_old_config_remains_active_when_error() -> anyhow::Result<()> {
 
     std::thread::sleep(std::time::Duration::from_millis(20));
 
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12)])?;
 
     assert_events(
         ctrl.fetch()?,
@@ -102,12 +102,12 @@ pub fn e2e_config_watch_is_debounced() -> anyhow::Result<()> {
 
     let start_write = Instant::now();
 
-    std::fs::write(&ctrl.get_config_file(), "")?;
-    std::fs::write(&ctrl.get_config_file(), "partial_config")?;
-    std::fs::write(&ctrl.get_config_file(), "")?;
-    std::fs::write(&ctrl.get_config_file(), "other problem")?;
+    std::fs::write(ctrl.get_config_file(), "")?;
+    std::fs::write(ctrl.get_config_file(), "partial_config")?;
+    std::fs::write(ctrl.get_config_file(), "")?;
+    std::fs::write(ctrl.get_config_file(), "other problem")?;
     std::fs::write(
-        &ctrl.get_config_file(),
+        ctrl.get_config_file(),
         indoc! {"
         keymap:
           - remap:
@@ -129,7 +129,7 @@ pub fn e2e_config_watch_is_debounced() -> anyhow::Result<()> {
 
     std::thread::sleep(std::time::Duration::from_millis(20));
 
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12)])?;
 
     assert_events(
         ctrl.fetch()?,
@@ -158,11 +158,11 @@ pub fn e2e_config_watch_with_notifications() -> anyhow::Result<()> {
         .watch_config(config)?
         .build()?;
 
-    std::fs::write(&ctrl.get_config_file(), "partial_config")?;
+    std::fs::write(ctrl.get_config_file(), "partial_config")?;
 
     std::thread::sleep(std::time::Duration::from_millis(20));
 
-    std::fs::write(&ctrl.get_config_file(), config)?;
+    std::fs::write(ctrl.get_config_file(), config)?;
 
     std::thread::sleep(std::time::Duration::from_millis(20));
 
@@ -189,9 +189,9 @@ pub fn e2e_config_file_deleted_and_created() -> anyhow::Result<()> {
         .build()?;
 
     // Old config remains in effect at delete.
-    std::fs::remove_file(&ctrl.get_config_file())?;
+    std::fs::remove_file(ctrl.get_config_file())?;
     std::thread::sleep(std::time::Duration::from_millis(20));
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
     assert_events(
         ctrl.fetch_until_key(KeyCode::KEY_1)?,
         indoc! {"
@@ -202,7 +202,7 @@ pub fn e2e_config_file_deleted_and_created() -> anyhow::Result<()> {
 
     // Recreated file is used
     std::fs::write(
-        &ctrl.get_config_file(),
+        ctrl.get_config_file(),
         indoc! {"
           modmap:
             - remap:
@@ -210,7 +210,7 @@ pub fn e2e_config_file_deleted_and_created() -> anyhow::Result<()> {
         "},
     )?;
     std::thread::sleep(std::time::Duration::from_millis(20));
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
     assert_events(
         ctrl.fetch_until_key(KeyCode::KEY_2)?,
         indoc! {"
@@ -227,10 +227,7 @@ pub fn e2e_config_file_appended() -> anyhow::Result<()> {
     let mut ctrl = XremapController::builder().watch_config("")?.build()?;
 
     writeln!(
-        OpenOptions::new()
-            .write(true)
-            .append(true)
-            .open(&ctrl.get_config_file())?,
+        OpenOptions::new().append(true).open(ctrl.get_config_file())?,
         indoc! {"
           modmap:
             - remap:
@@ -238,7 +235,7 @@ pub fn e2e_config_file_appended() -> anyhow::Result<()> {
         "}
     )?;
     std::thread::sleep(std::time::Duration::from_millis(20));
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
     assert_events(
         ctrl.fetch_until_key(KeyCode::KEY_1)?,
         indoc! {"
@@ -254,7 +251,7 @@ pub fn e2e_config_file_appended() -> anyhow::Result<()> {
 pub fn e2e_rename_file_into_config_file() -> anyhow::Result<()> {
     let mut ctrl = XremapController::builder().watch_config("")?.build()?;
 
-    std::fs::remove_file(&ctrl.get_config_file())?;
+    std::fs::remove_file(ctrl.get_config_file())?;
     std::thread::sleep(std::time::Duration::from_millis(20));
 
     let sibling = format!("{}.1", ctrl.get_config_file());
@@ -271,7 +268,7 @@ pub fn e2e_rename_file_into_config_file() -> anyhow::Result<()> {
     std::fs::rename(&sibling, ctrl.get_config_file())?;
     std::thread::sleep(std::time::Duration::from_millis(20));
 
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
     assert_events(
         ctrl.fetch_until_key(KeyCode::KEY_1)?,
         indoc! {"
@@ -293,7 +290,7 @@ pub fn e2e_changing_sibling_file_does_not_reload() -> anyhow::Result<()> {
     std::fs::write(&sibling, "irrelevant content")?;
     std::thread::sleep(std::time::Duration::from_millis(100));
 
-    writeln!(OpenOptions::new().write(true).append(true).open(&sibling)?, "A new line!")?;
+    writeln!(OpenOptions::new().append(true).open(&sibling)?, "A new line!")?;
     std::thread::sleep(std::time::Duration::from_millis(100));
 
     std::fs::rename(&sibling, &sibling2)?;

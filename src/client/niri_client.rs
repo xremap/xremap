@@ -39,7 +39,7 @@ impl NiriClient {
         }
     }
 
-    fn get_socket<'a>(&'a mut self) -> anyhow::Result<&'a mut Socket> {
+    fn get_socket(&mut self) -> anyhow::Result<&mut Socket> {
         if self.socket.is_none() {
             self.socket = Some(Socket::connect()?);
         }
@@ -52,7 +52,7 @@ impl NiriClient {
         Ok(socket)
     }
 
-    fn send_command<'a>(&'a mut self, action: Action) -> anyhow::Result<()> {
+    fn send_command(&mut self, action: Action) -> anyhow::Result<()> {
         let response = self
             .get_socket()?
             .send(Request::Action(action))?

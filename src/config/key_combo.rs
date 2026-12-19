@@ -123,7 +123,7 @@ pub enum Modifier {
 }
 
 impl Modifier {
-    pub fn is_in(&self, modifiers: &Vec<Key>) -> bool {
+    pub fn is_in(&self, modifiers: &[Key]) -> bool {
         match self {
             Modifier::Shift => modifiers.contains(&Key::KEY_LEFTSHIFT) || modifiers.contains(&Key::KEY_RIGHTSHIFT),
             Modifier::Control => modifiers.contains(&Key::KEY_LEFTCTRL) || modifiers.contains(&Key::KEY_RIGHTCTRL),

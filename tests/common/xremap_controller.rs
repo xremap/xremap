@@ -325,12 +325,12 @@ impl XremapController {
         Ok(ctrl)
     }
 
-    pub fn get_input_device_name<'a>(&'a mut self) -> &'a Option<String> {
+    pub fn get_input_device_name(&mut self) -> &Option<String> {
         &self.device_filter
     }
 
-    pub fn get_config_file<'a>(&'a mut self) -> &'a str {
-        &self.config_file.as_ref().unwrap()
+    pub fn get_config_file(&mut self) -> &str {
+        self.config_file.as_ref().unwrap()
     }
 
     pub fn get_ipc_path(&self) -> &str {
@@ -520,11 +520,11 @@ impl XremapController {
 
     pub fn fetch(&mut self) -> anyhow::Result<Vec<InputEvent>> {
         // Sync key
-        self.emit_events(&vec![key_press(Key::KEY_MOVE)])?;
-        self.emit_events(&vec![key_release(Key::KEY_MOVE)])?;
+        self.emit_events(&[key_press(Key::KEY_MOVE)])?;
+        self.emit_events(&[key_release(Key::KEY_MOVE)])?;
 
         // Fetch until sync key.
-        Ok(self.fetch_until_key(Key::KEY_MOVE)?)
+        self.fetch_until_key(Key::KEY_MOVE)
     }
 
     pub fn kill_for_output(&self) -> anyhow::Result<Output> {

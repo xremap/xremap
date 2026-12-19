@@ -39,7 +39,7 @@ pub fn e2e_emit_to_device_that_is_not_grabbed() -> anyhow::Result<()> {
 
     ctrl.kill_for_output()?;
 
-    assert_err("Input device not grabbed.", ctrl.emit_events(&vec![]));
+    assert_err("Input device not grabbed.", ctrl.emit_events(&[]));
 
     Ok(())
 }

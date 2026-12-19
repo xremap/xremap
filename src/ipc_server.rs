@@ -96,7 +96,7 @@ fn parse_combo_modifier(part: &str) -> Option<Key> {
 /// (e.g. `ctrl+a`). Key names contain neither character, so the two
 /// separators are unambiguous.
 pub fn split_key_combo(input: &str) -> Vec<&str> {
-    input.split(|c| c == '+' || c == '-').collect()
+    input.split(['+', '-']).collect()
 }
 
 impl Combo {

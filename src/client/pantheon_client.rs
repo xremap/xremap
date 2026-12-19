@@ -26,10 +26,9 @@ impl PantheonClient {
             self.connection = Some(block_on(Connection::session())?);
         }
 
-        Ok(self
-            .connection
+        self.connection
             .as_mut()
-            .ok_or_else(|| anyhow::format_err!("This cannot happen"))?)
+            .ok_or_else(|| anyhow::format_err!("This cannot happen"))
     }
 
     fn get_focused_window(&mut self) -> Result<Option<PantheonWindow>> {
@@ -55,7 +54,7 @@ impl PantheonClient {
                 app_class: dict.get("wm-class").map(|v| String::try_from(v).unwrap_or_default()),
                 focused: dict
                     .get("has-focus")
-                    .map(|v| bool::try_from(v))
+                    .map(bool::try_from)
                     .unwrap_or(Ok(false))
                     .unwrap_or_default(),
             })

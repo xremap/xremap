@@ -38,7 +38,7 @@ pub fn e2e_events_around_exit_action() -> anyhow::Result<()> {
     // But it does it fine when tested manually.
 
     let actual = get_pretty_events(ctrl.fetch_until_end()?);
-    if actual != "a:1\na:0\n" && actual != "a:1\n" && actual != "" {
+    if actual != "a:1\na:0\n" && actual != "a:1\n" && !actual.is_empty() {
         bail!("Unexpected output: {:?}", actual)
     }
 
@@ -59,10 +59,10 @@ pub fn e2e_actions_before_exit_action() -> anyhow::Result<()> {
             "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12)])?;
 
     let actual = get_pretty_events(ctrl.fetch_until_end()?);
-    if actual != "a:1\na:0\n" && actual != "a:1\n" && actual != "" {
+    if actual != "a:1\na:0\n" && actual != "a:1\n" && !actual.is_empty() {
         bail!("Unexpected output: {:?}", actual)
     }
 
@@ -81,7 +81,7 @@ pub fn e2e_full_reload_recreates_output_device() -> anyhow::Result<()> {
             "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12)])?;
 
     ctrl.fetch_until_end()?; // Will timeout if device isn't closed.
 
@@ -100,14 +100,14 @@ pub fn e2e_full_reload_cancels_at_config_error() -> anyhow::Result<()> {
             "})?
         .build()?;
 
-    std::fs::write(&ctrl.get_config_file(), "partial_config")?;
+    std::fs::write(ctrl.get_config_file(), "partial_config")?;
 
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12)])?;
 
     std::thread::sleep(std::time::Duration::from_millis(100));
 
     // Old config is still in effect.
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F11), key_release(KeyCode::KEY_F11)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F11), key_release(KeyCode::KEY_F11)])?;
 
     assert_events(
         ctrl.fetch_until_key(KeyCode::KEY_A)?,
@@ -137,10 +137,10 @@ pub fn e2e_full_reload_cancels_timers() -> anyhow::Result<()> {
         .build()?;
 
     // These keys are buffered, and will be forgot because of reload.
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F11), key_release(KeyCode::KEY_F11)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F11), key_release(KeyCode::KEY_F11)])?;
 
     // Reload
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
     ctrl.fetch_until_end()?; // Will timeout if device isn't closed.
 
     // Reopen device
@@ -169,11 +169,11 @@ pub fn e2e_mode_is_preserved_when_reloading_config() -> anyhow::Result<()> {
             "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_F12), key_release(KeyCode::KEY_F12)])?;
 
     thread::sleep(Duration::from_millis(50));
 
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_A), key_release(KeyCode::KEY_A)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_A), key_release(KeyCode::KEY_A)])?;
 
     assert_events(
         ctrl.fetch_until_key(KeyCode::KEY_B)?,

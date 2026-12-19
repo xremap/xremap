@@ -5,7 +5,7 @@ use crate::common::xremap_controller::XremapController;
 use evdev::KeyCode;
 use indoc::indoc;
 use serde_json::json;
-use std::io::{BufRead, BufReader, Error, ErrorKind, Write};
+use std::io::{BufRead, BufReader, Error, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
@@ -67,7 +67,7 @@ pub fn e2e_ipc_max_connections() -> anyhow::Result<()> {
             let mut reply = String::new();
             reader.read_line(&mut reply)?;
             if reply.is_empty() {
-                return Err(Error::new(ErrorKind::Other, "xremap closed the connection before replying"));
+                return Err(Error::other("xremap closed the connection before replying"));
             }
             Ok(reader)
         });

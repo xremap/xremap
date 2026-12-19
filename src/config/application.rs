@@ -187,8 +187,8 @@ mod tests {
             items.iter().map(|s| ApplicationMatcher::from_str(s).unwrap()).collect()
         };
         ApplicationMatch {
-            only: only.map(|v| parse(v)),
-            not: not.map(|v| parse(v)),
+            only: only.map(&parse),
+            not: not.map(parse),
         }
         .matches(app)
     }

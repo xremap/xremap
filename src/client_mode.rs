@@ -173,7 +173,7 @@ impl Default for MethodList {
 
 /// Clap collects `type` text as words; the wire format is one string, with
 /// words joined by single spaces (matching shell word splitting).
-fn join_text_words<S>(text: &Vec<String>, serializer: S) -> Result<S::Ok, S::Error>
+fn join_text_words<S>(text: &[String], serializer: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {

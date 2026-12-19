@@ -26,10 +26,7 @@ fn format_action(action: &Action) -> String {
             format!("Action::RelativeEvent({})", relative_event.serialize())
         }
         Action::MouseMovementEventCollection(relative_events) => {
-            format!(
-                "Action::MouseMovementEventCollection(\n{}\t\n\t)",
-                format_relative_events(relative_events, &format!("\t\t"))
-            )
+            format!("Action::MouseMovementEventCollection(\n{}\t\n\t)", format_relative_events(relative_events, "\t\t"))
         }
         Action::InputEvent(input_event) => {
             format!("Action::InputEvent({})", format_input_event(input_event))
@@ -37,12 +34,8 @@ fn format_action(action: &Action) -> String {
         Action::Delay(duration) => {
             format!("Action::Delay(Duration::from_nanos({:?}))", duration.as_nanos())
         }
-        Action::PopWindowInfo => {
-            format!("Action::PopWindowInfo")
-        }
-        Action::Exit => {
-            format!("Action::Exit")
-        }
+        Action::PopWindowInfo => "Action::PopWindowInfo".to_string(),
+        Action::Exit => "Action::Exit".to_string(),
         _ => {
             todo!();
         }
@@ -51,7 +44,7 @@ fn format_action(action: &Action) -> String {
     str
 }
 
-fn format_relative_events<'a>(events: &Vec<RelativeEvent>, indent: &'a str) -> String {
+fn format_relative_events(events: &Vec<RelativeEvent>, indent: &str) -> String {
     let mut str: String = format!("{indent}vec![");
     for event in events {
         str = format!("{str}\n{},", format!("{indent}\t{}", event.serialize()));
