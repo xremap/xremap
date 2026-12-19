@@ -16,11 +16,11 @@ pub enum ExpmapOperator {
 }
 
 pub fn deserialize_oneshot<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ParseExpmapActions, D::Error> {
-    Ok(deserialize_single_field::<D, ParseExpmapActions>(deserializer, "oneshot")?)
+    deserialize_single_field::<D, ParseExpmapActions>(deserializer, "oneshot")
 }
 
 pub fn deserialize_select<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<ExpmapOperator>, D::Error> {
-    Ok(deserialize_single_field::<D, Vec<ExpmapOperator>>(deserializer, "select")?)
+    deserialize_single_field::<D, Vec<ExpmapOperator>>(deserializer, "select")
 }
 
 #[derive(Clone, Debug)]

@@ -20,9 +20,9 @@ pub fn e2e_launch_action() -> anyhow::Result<()> {
         .env_var("DO_REAL_LAUNCH", "true")
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_CAPSLOCK)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_CAPSLOCK)])?;
 
-    sleep(Duration::from_millis(100));
+    sleep(Duration::from_millis(200));
 
     let output = ctrl.kill_for_output()?;
 

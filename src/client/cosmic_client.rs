@@ -77,12 +77,12 @@ impl CosmicClient {
         Ok(())
     }
 
-    fn get_focused_window<'a>(&'a mut self) -> Result<Option<&'a CosmicWindow>> {
+    fn get_focused_window(&mut self) -> Result<Option<&CosmicWindow>> {
         let (_, state) = self.borrow()?;
-        Ok(state.active_window.as_ref().and_then(|id| state.windows.get(&id)))
+        Ok(state.active_window.as_ref().and_then(|id| state.windows.get(id)))
     }
 
-    fn borrow<'a>(&'a mut self) -> Result<(&'a mut EventQueue<State>, &'a mut State)> {
+    fn borrow(&mut self) -> Result<(&mut EventQueue<State>, &mut State)> {
         // cosmic-comp's Wayland IPC drops periodically (surfaces as a "Broken pipe").
         // The original code only (re)connected when self.queue was None, but a dropped
         // connection leaves self.queue as Some — so every later roundtrip() hit the dead

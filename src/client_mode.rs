@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Context};
 use clap::Subcommand;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// Client-side IPC subcommands (`xremap <command>`). Each serializes to one
 /// JSON request line of the socket protocol; the server replies once per
 /// command. Variant and field names are the wire format.
-#[derive(Subcommand, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Subcommand, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ClientCommand {
     /// Liveness check.
@@ -121,7 +121,7 @@ pub enum ClientCommand {
         /// `unicode` (the Ctrl+Shift+U sequence). Default: `keys,compose,unicode`.
         #[arg(long, value_delimiter = ',', value_name = "METHODS")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        method: Option<Vec<String>>,
+        method: Option<Vec<TypingMethod>>,
         /// Read the text from stdin instead of the arguments.
         #[arg(long, conflicts_with = "text")]
         #[serde(skip)]
@@ -133,9 +133,47 @@ pub enum ClientCommand {
     },
 }
 
+/// One way a character can be typed, tried in the user's priority order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum TypingMethod {
+    /// A key of the layout itself (with Shift/AltGr when needed).
+    Keys,
+    /// A dead-key / Compose sequence of the layout.
+    Compose,
+    /// The `Ctrl+Shift+U` Unicode input sequence.
+    Unicode,
+}
+
+/// The user's priority order; `keys,compose,unicode` is the default.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MethodList(pub Vec<TypingMethod>);
+
+impl MethodList {
+    /// Parse a comma-separated `--method` value; empty means the default.
+    pub fn parse(words: Vec<TypingMethod>) -> MethodList {
+        if words.is_empty() {
+            return Self::default();
+        }
+        let mut methods = Vec::with_capacity(words.len());
+        for method in words {
+            if !methods.contains(&method) {
+                methods.push(method);
+            }
+        }
+        MethodList(methods)
+    }
+}
+
+impl Default for MethodList {
+    fn default() -> Self {
+        MethodList(vec![TypingMethod::Keys, TypingMethod::Compose, TypingMethod::Unicode])
+    }
+}
+
 /// Clap collects `type` text as words; the wire format is one string, with
 /// words joined by single spaces (matching shell word splitting).
-fn join_text_words<S>(text: &Vec<String>, serializer: S) -> Result<S::Ok, S::Error>
+fn join_text_words<S>(text: &[String], serializer: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {
@@ -155,17 +193,14 @@ where
 fn read_stdin_text() -> anyhow::Result<String> {
     let mut bytes = Vec::new();
     std::io::stdin().read_to_end(&mut bytes)?;
-    String::from_utf8(bytes).map_err(|_| anyhow!("stdin is not valid UTF-8"))
-}
-
-/// CRLF and lone CR become LF: xremap can inject Enter but has no CR key.
-fn normalize_newlines(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\r', "\n")
+    String::from_utf8(bytes)
+        .map(|text| text.replace("\r\n", "\n").replace('\r', "\n"))
+        .map_err(|_| anyhow!("stdin is not valid UTF-8"))
 }
 
 /// Send one subcommand to a running xremap and print the reply. Exit code is
 /// non-zero when the command fails.
-pub fn run(command: ClientCommand, socket: Option<PathBuf>) -> anyhow::Result<()> {
+pub fn run(mut command: ClientCommand, socket: Option<PathBuf>) -> anyhow::Result<()> {
     let path = socket
         .or_else(|| std::env::var("XREMAP_SOCKET").ok().map(PathBuf::from))
         .unwrap_or_else(crate::ipc_server::default_socket_path);
@@ -176,50 +211,11 @@ pub fn run(command: ClientCommand, socket: Option<PathBuf>) -> anyhow::Result<()
 
     // `type --stdin` reads the text here; JSON strings carry newlines, so no
     // protocol-level escaping is needed.
-    let command = match command {
-        ClientCommand::Paste {
-            paste,
-            restore,
-            stdin,
-            text,
-        } => {
-            let text = if stdin {
-                vec![normalize_newlines(&read_stdin_text()?)]
-            } else if text.is_empty() {
-                anyhow::bail!("missing TEXT (or use --stdin)");
-            } else {
-                text
-            };
-            ClientCommand::Paste {
-                paste,
-                restore,
-                stdin: false,
-                text,
-            }
+    match &mut command {
+        ClientCommand::Type { text, stdin: true, .. } | ClientCommand::Paste { text, stdin: true, .. } => {
+            *text = vec![read_stdin_text()?];
         }
-        ClientCommand::Type {
-            layout,
-            variant,
-            method,
-            stdin,
-            text,
-        } => {
-            let text = if stdin {
-                vec![normalize_newlines(&read_stdin_text()?)]
-            } else if text.is_empty() {
-                anyhow::bail!("missing TEXT (or use --stdin)");
-            } else {
-                text
-            };
-            ClientCommand::Type {
-                layout,
-                variant,
-                method,
-                stdin: false,
-                text,
-            }
-        }
-        command => command,
+        _ => {}
     };
 
     let line = serde_json::to_string(&command)?;
@@ -313,7 +309,7 @@ mod tests {
             serde_json::to_string(&ClientCommand::Type {
                 layout: Some("us".to_string()),
                 variant: None,
-                method: Some(vec!["keys".to_string(), "unicode".to_string()]),
+                method: Some(vec![TypingMethod::Keys, TypingMethod::Unicode]),
                 stdin: false,
                 text: vec!["中文".to_string()]
             })

@@ -29,18 +29,6 @@ impl UdevDeviceWatcher {
         Ok(Some(Self { socket }))
     }
 
-    pub fn initial_device_paths(&self) -> anyhow::Result<Option<Vec<PathBuf>>> {
-        let mut enumerator = udev::Enumerator::new()?;
-        enumerator.match_subsystem("input")?;
-        enumerator.match_is_initialized()?;
-        let paths = enumerator
-            .scan_devices()?
-            .filter_map(|device| device.devnode().map(PathBuf::from))
-            .filter(|path| path.starts_with("/dev/input"))
-            .collect();
-        Ok(Some(paths))
-    }
-
     pub fn read_events(&self) -> anyhow::Result<Vec<PathBuf>> {
         Ok(self
             .socket

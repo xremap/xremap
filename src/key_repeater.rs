@@ -86,8 +86,7 @@ impl KeyRepeater {
         match &self.held {
             Some((device, key)) => Ok(Some(Event::KeyEvent(device.clone(), KeyEvent::new(*key, KeyValue::Repeat)))),
             None => {
-                self.timer.unset()?;
-                Ok(None)
+                unreachable!()
             }
         }
     }

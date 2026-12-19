@@ -14,8 +14,4 @@ impl DeviceWatcher {
     pub fn read_events(&self) -> anyhow::Result<Vec<PathBuf>> {
         unreachable!()
     }
-
-    pub fn initial_device_paths(&self) -> anyhow::Result<Option<Vec<PathBuf>>> {
-        unreachable!()
-    }
 }

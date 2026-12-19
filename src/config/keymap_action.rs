@@ -71,7 +71,7 @@ impl ParseKeymapAction {
                 ParseKeymapAction::SetMark(value) => vec![KeymapAction::SetMark(value)],
                 ParseKeymapAction::WithMark(key_combo) => {
                     // WithMark would not make sense with EmitMode::Key, so ignoring default value.
-                    vec![KeymapAction::WithMark(key_combo.as_is())]
+                    vec![KeymapAction::WithMark(key_combo.into())]
                 }
                 ParseKeymapAction::EscapeNextKey(value) => vec![KeymapAction::EscapeNextKey(value)],
                 ParseKeymapAction::Sleep(value) => vec![KeymapAction::Sleep(value)],

@@ -21,8 +21,7 @@ pub fn until<F: FnMut() -> bool>(mut callback: F, timeout: Duration, message: im
     }
 }
 
-#[allow(dead_code)]
-pub fn until_result<'a, T, F: FnMut() -> Result<Option<T>>>(
+pub fn until_result<T, F: FnMut() -> Result<Option<T>>>(
     mut callback: F,
     timeout: Duration,
     message: impl Into<String>,
@@ -73,9 +72,9 @@ pub fn print_table(table: Vec<Vec<String>>) {
     for row in table {
         for n in 0..column_count {
             let padding_size = column_widths[n] - row[n].chars().count();
-            let padding = std::iter::repeat(" ").take(padding_size + 1).collect::<String>();
+            let padding = std::iter::repeat_n(" ", padding_size + 1).collect::<String>();
             print!("{}{}", row[n], padding);
         }
-        println!("");
+        println!();
     }
 }

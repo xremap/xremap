@@ -118,7 +118,7 @@ impl SessionMonitor {
 
     fn handle_new_session(&self, session_id: &String, session_path: &OwnedObjectPath) -> Result<()> {
         let connection = self.connection.get().ok_or(anyhow!("not connected"))?;
-        let session_proxy = block_on(SessionProxy::builder(&connection).path(session_path).build())?;
+        let session_proxy = block_on(SessionProxy::builder(connection).path(session_path).build())?;
         let (seat_id, _seat_path) = block_on(session_proxy.seat())?;
         if seat_id.is_empty() {
             debug!("Ignoring unseated session {}", session_id);
@@ -132,7 +132,7 @@ impl SessionMonitor {
         };
         let active_str = if is_active { " active" } else { "" };
         info!("Monitoring{} session {} (uid={}, seat={})", active_str, session_id, uid, seat_id);
-        self.add_properties_changed_match_rule(&session_path)?;
+        self.add_properties_changed_match_rule(session_path)?;
         self.sessions
             .lock()
             .unwrap()
@@ -157,14 +157,14 @@ impl SessionMonitor {
 
     fn monitor_existing_sessions(&self) -> Result<()> {
         let connection = self.connection.get().ok_or(anyhow!("not connected"))?;
-        let manager = block_on(ManagerProxy::new(&connection))?;
+        let manager = block_on(ManagerProxy::new(connection))?;
         let session_list = block_on(manager.list_sessions())?;
         for (session_id, uid, _user, seat_id, session_path) in session_list {
             if seat_id.is_empty() {
                 continue;
             }
             info!("Existing session: {} (uid={}, seat={})", session_id, uid, seat_id);
-            let session_proxy = block_on(SessionProxy::builder(&connection).path(&session_path).build())?;
+            let session_proxy = block_on(SessionProxy::builder(connection).path(&session_path).build())?;
             let is_active = block_on(session_proxy.active())?;
             let session = Session {
                 id: session_id.clone(),

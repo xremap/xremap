@@ -14,7 +14,7 @@ impl KwinScripts {
     }
 
     pub fn send_active_window_script_once(&self) -> Result<()> {
-        let script = [&COMMON_FUNCTIONS, "notifyActiveWindow(get_active_window());"].join("\n");
+        let script = [COMMON_FUNCTIONS, "notifyActiveWindow(get_active_window());"].join("\n");
 
         self.adhoc_script_handler.run_script(&script)
     }

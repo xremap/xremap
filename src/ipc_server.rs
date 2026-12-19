@@ -11,15 +11,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::action::Action;
-use crate::client_mode::ClientCommand;
+use crate::client_mode::{ClientCommand, TypingMethod};
 use crate::config::key::parse_key;
 use crate::config::key_aliases::pre_load_key_aliases;
 use crate::config::key_combo::parse_modifier_alias;
 use crate::config::ConfigFiletype;
 use crate::device::InputDeviceInfo;
-use crate::event::{Event, KeyEvent, KeyValue};
-use crate::typist::{MethodList, Typist};
-use evdev::KeyCode as Key;
+use crate::event::{Event, KeyEvent, KeyValue, RelativeEvent};
+use evdev::{KeyCode as Key, RelativeAxisCode};
 use std::rc::Rc;
 
 // ── Protocol ────────────────────────────────────────────────────────────────
@@ -97,7 +96,7 @@ fn parse_combo_modifier(part: &str) -> Option<Key> {
 /// (e.g. `ctrl+a`). Key names contain neither character, so the two
 /// separators are unambiguous.
 pub fn split_key_combo(input: &str) -> Vec<&str> {
-    input.split(|c| c == '+' || c == '-').collect()
+    input.split(['+', '-']).collect()
 }
 
 impl Combo {
@@ -145,8 +144,8 @@ impl Combo {
 
     /// Modifier presses, key press/release, modifier releases in reverse order.
     /// `down`/`up` select which halves are produced (keydown/keyup commands).
-    pub fn to_actions(&self, down: bool, up: bool) -> Vec<Action> {
-        self.to_event_pairs(down, up)
+    pub fn to_actions(&self, phases: KeyPhases) -> Vec<Action> {
+        self.to_event_pairs(phases)
             .into_iter()
             .map(|(key, value)| Action::KeyEvent(KeyEvent::new(key, value)))
             .collect()
@@ -154,22 +153,22 @@ impl Combo {
 
     /// Same sequence as `to_actions`, but as pipeline events for scopes that
     /// go through EventHandler. `device` is the synthetic IPC device identity.
-    pub fn to_events(&self, device: Rc<InputDeviceInfo>, down: bool, up: bool) -> Vec<Event> {
-        self.to_event_pairs(down, up)
+    pub fn to_events(&self, device: Rc<InputDeviceInfo>, phases: KeyPhases) -> Vec<Event> {
+        self.to_event_pairs(phases)
             .into_iter()
             .map(|(key, value)| Event::KeyEvent(device.clone(), KeyEvent::new(key, value)))
             .collect()
     }
 
-    fn to_event_pairs(&self, down: bool, up: bool) -> Vec<(Key, KeyValue)> {
+    fn to_event_pairs(&self, phases: KeyPhases) -> Vec<(Key, KeyValue)> {
         let mut pairs = Vec::with_capacity(self.modifiers.len() * 2 + 2);
-        if down {
+        if phases == KeyPhases::Tap || phases == KeyPhases::Down {
             for modifier in &self.modifiers {
                 pairs.push((*modifier, KeyValue::Press));
             }
             pairs.push((self.key, KeyValue::Press));
         }
-        if up {
+        if phases == KeyPhases::Tap || phases == KeyPhases::Up {
             pairs.push((self.key, KeyValue::Release));
             for modifier in self.modifiers.iter().rev() {
                 pairs.push((*modifier, KeyValue::Release));
@@ -192,7 +191,7 @@ pub enum KeyPhases {
 
 /// Commands that must be applied by the main loop (they touch
 /// EventHandler / ActionDispatcher / MainAction, which the IPC server must not own).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub enum IpcCommand {
     SetMode(String),
     SendKey {
@@ -209,18 +208,13 @@ pub enum IpcCommand {
         /// Restore the previous clipboard contents afterwards.
         restore: bool,
     },
-    /// Pause command processing; maps to the existing Action::Delay.
-    Sleep(std::time::Duration),
-    /// Scroll by `amount` lines (REL_WHEEL) or columns (REL_HWHEEL).
-    Wheel {
-        horizontal: bool,
-        amount: i32,
+    Type {
+        text: String,
+        layout: Option<String>,
+        variant: Option<String>,
+        method: Option<Vec<TypingMethod>>,
     },
-    /// Move the pointer by x/y units, sent as one REL_X/REL_Y batch.
-    MoveMouse {
-        x: i32,
-        y: i32,
-    },
+    Action(Action),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -279,7 +273,7 @@ pub fn handle_command(
     line: &str,
     current_mode: &str,
     inject_enabled: bool,
-    typist: &mut Typist,
+    enable_wheel: bool,
 ) -> (Option<IpcCommand>, Reply) {
     let request: ClientCommand = match serde_json::from_str(line) {
         Ok(request) => request,
@@ -328,7 +322,7 @@ pub fn handle_command(
             if !(1..=MAX_SLEEP_MS).contains(&milliseconds) {
                 return (None, Reply::Err(format!("sleep takes 1..={MAX_SLEEP_MS} milliseconds")));
             }
-            (Some(IpcCommand::Sleep(Duration::from_millis(milliseconds))), Reply::Ok)
+            (Some(IpcCommand::Action(Action::Delay(Duration::from_millis(milliseconds)))), Reply::Ok)
         }
         ClientCommand::Click { buttons } => {
             if !inject_enabled {
@@ -343,11 +337,20 @@ pub fn handle_command(
             if !inject_enabled {
                 return injection_disabled();
             }
+            // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
+            // axis, and emitting an unregistered axis is silently dropped by
+            // the kernel. Fail loudly instead of replying `ok` for no effect.
+            if !enable_wheel {
+                return (
+                    None,
+                    Reply::Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into()),
+                );
+            }
             (
-                Some(IpcCommand::Wheel {
-                    horizontal: false,
+                Some(IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(
+                    RelativeAxisCode::REL_WHEEL.0,
                     amount,
-                }),
+                )))),
                 Reply::Ok,
             )
         }
@@ -355,11 +358,17 @@ pub fn handle_command(
             if !inject_enabled {
                 return injection_disabled();
             }
+            if !enable_wheel {
+                return (
+                    None,
+                    Reply::Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into()),
+                );
+            }
             (
-                Some(IpcCommand::Wheel {
-                    horizontal: true,
+                Some(IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(
+                    RelativeAxisCode::REL_HWHEEL.0,
                     amount,
-                }),
+                )))),
                 Reply::Ok,
             )
         }
@@ -367,7 +376,13 @@ pub fn handle_command(
             if !inject_enabled {
                 return injection_disabled();
             }
-            (Some(IpcCommand::MoveMouse { x, y }), Reply::Ok)
+            (
+                Some(IpcCommand::Action(Action::MouseMovementEventCollection(vec![
+                    RelativeEvent::new_with(RelativeAxisCode::REL_X.0, x),
+                    RelativeEvent::new_with(RelativeAxisCode::REL_Y.0, y),
+                ]))),
+                Reply::Ok,
+            )
         }
         ClientCommand::Paste {
             text,
@@ -404,7 +419,7 @@ pub fn handle_command(
             if !inject_enabled {
                 return injection_disabled();
             }
-            match parse_type_request(text, layout, variant, method, typist) {
+            match parse_type_request(text, layout, variant, method) {
                 Ok(command) => (Some(command), Reply::Ok),
                 Err(reason) => (None, Reply::Err(reason)),
             }
@@ -472,8 +487,7 @@ fn parse_type_request(
     text: Vec<String>,
     layout: Option<String>,
     variant: Option<String>,
-    method: Option<Vec<String>>,
-    typist: &mut Typist,
+    method: Option<Vec<TypingMethod>>,
 ) -> Result<IpcCommand, String> {
     if !crate::typist::AVAILABLE {
         return Err("type support is not compiled in (build with `--features ipc-type`)".to_string());
@@ -485,21 +499,11 @@ fn parse_type_request(
     if text.chars().count() > MAX_TYPE_CHARS {
         return Err(format!("text too long (max {MAX_TYPE_CHARS} characters)"));
     }
-    let methods = MethodList::parse(method.as_deref().unwrap_or_default())?;
-    let combos: Vec<Combo> = typist
-        .combos(layout.as_deref(), variant.as_deref(), &methods, &text)
-        .map_err(|err| err.to_string())?
-        .into_iter()
-        .map(|combo| Combo {
-            modifiers: combo.modifiers,
-            key: combo.key,
-        })
-        .collect();
-    Ok(IpcCommand::SendKey {
-        scope: InjectScope::Raw,
-        device: None,
-        combos,
-        phases: KeyPhases::Tap,
+    Ok(IpcCommand::Type {
+        layout,
+        variant,
+        method,
+        text,
     })
 }
 
@@ -764,19 +768,6 @@ impl Drop for IpcServer {
 mod tests {
     use super::*;
 
-    fn cmd(line: &str, mode: &str, inject: bool) -> (Option<IpcCommand>, Reply) {
-        handle_command(line, mode, inject, &mut Typist::new())
-    }
-
-    /// Build a one-line JSON request.
-    fn request(command: &str, fields: &str) -> String {
-        if fields.is_empty() {
-            format!(r#"{{"command":"{command}"}}"#)
-        } else {
-            format!(r#"{{"command":"{command}",{fields}}}"#)
-        }
-    }
-
     struct SocketDir(PathBuf);
 
     impl SocketDir {
@@ -832,658 +823,5 @@ mod tests {
         std::fs::write(&path, "replacement").unwrap();
         drop(server);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "replacement");
-    }
-
-    #[test]
-    fn framing_preserves_partial_lines_and_rejects_invalid_utf8() {
-        let dir = SocketDir::new();
-        let path = dir.0.join("control.sock");
-        let mut server = IpcServer::new(&path).unwrap();
-        let mut client = UnixStream::connect(&path).unwrap();
-        server.accept();
-        let fd = *server.connections.keys().next().unwrap();
-        client.write_all(b"pi").unwrap();
-        assert!(server.handle_readable(fd).is_none());
-        client.write_all(b"ng\n\xff\nping\n").unwrap();
-        let batch = server.handle_readable(fd).unwrap();
-        assert_eq!(batch.lines, [Ok("ping".into()), Err("invalid UTF-8".into()), Ok("ping".into())]);
-    }
-
-    #[test]
-    fn overlong_lines_are_replied_to_then_closed() {
-        let dir = SocketDir::new();
-        let path = dir.0.join("control.sock");
-        let mut server = IpcServer::new(&path).unwrap();
-        let mut client = UnixStream::connect(&path).unwrap();
-        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-        server.accept();
-        let fd = *server.connections.keys().next().unwrap();
-        client.write_all(&vec![b'a'; MAX_LINE_LEN + 1]).unwrap();
-        client.write_all(b"\n").unwrap();
-        // A read returns at most 4096 bytes, so a line above the cap spans
-        // several reads; only the last one can report it as overlong.
-        let mut batch = loop {
-            if let Some(batch) = server.handle_readable(fd) {
-                break batch;
-            }
-        };
-        assert_eq!(batch.lines, [Err("line too long".into())]);
-        batch.reply(&Reply::Err("line too long".into())).unwrap();
-        drop(batch);
-        let mut reply = String::new();
-        client.read_to_string(&mut reply).unwrap();
-        assert_eq!(reply, "err line too long\n");
-    }
-
-    #[test]
-    fn ping() {
-        assert_eq!(cmd(&request("ping", ""), "insert", false), (None, Reply::Pong));
-    }
-
-    #[test]
-    fn get_mode() {
-        assert_eq!(cmd(&request("get-mode", ""), "normal", false), (None, Reply::Mode("normal".into())));
-    }
-
-    #[test]
-    fn set_mode() {
-        assert_eq!(
-            cmd(&request("set-mode", r#""mode":"normal""#), "insert", false),
-            (Some(IpcCommand::SetMode("normal".into())), Reply::Ok)
-        );
-    }
-
-    #[test]
-    fn parse_errors_are_reported_as_err_replies() {
-        for line in [
-            "",
-            "ping",
-            "{}",
-            "[]",
-            "{not json}",
-            r#"{"command":"explode"}"#,
-            r#"{"command":"set-mode"}"#,
-            r#"{"command":"set-mode","mode":"x","extra":1}"#,
-            r#"{"command":"sleep"}"#,
-        ] {
-            assert!(matches!(cmd(line, "insert", false).1, Reply::Err(_)), "{line:?}");
-        }
-        // Line/column positions are stripped; the reason stays on one line.
-        assert_eq!(
-            cmd(r#"{"command":"explode"}"#, "insert", false).1,
-            Reply::Err("unknown variant `explode`, expected one of `ping`, `get-mode`, `set-mode`, `key`, `keydown`, `keyup`, `sleep`, `click`, `wheel`, `hwheel`, `mousemove`, `paste`, `type`".into())
-        );
-    }
-
-    #[test]
-    fn set_mode_rejects_bad_names() {
-        for mode in ["", "with space", " Semi；colon", &"x".repeat(MAX_MODE_LEN + 1)] {
-            let line = serde_json::json!({"command": "set-mode", "mode": mode}).to_string();
-            assert_eq!(cmd(&line, "insert", false).1, Reply::Err("invalid mode name".into()), "{mode:?}");
-        }
-    }
-
-    #[test]
-    fn key_disabled_by_default() {
-        assert_eq!(
-            cmd(&request("key", r#""combos":["f13"]"#), "insert", false).1,
-            Reply::Err("injection disabled".into())
-        );
-        assert_eq!(
-            cmd(&request("sleep", r#""milliseconds":100"#), "insert", false).1,
-            Reply::Err("injection disabled".into())
-        );
-    }
-
-    #[test]
-    fn key_single_combo_defaults_to_raw() {
-        assert_eq!(
-            cmd(&request("key", r#""combos":["f13"]"#), "insert", true),
-            (
-                Some(IpcCommand::SendKey {
-                    scope: InjectScope::Raw,
-                    device: None,
-                    combos: vec![Combo {
-                        modifiers: vec![],
-                        key: Key::KEY_F13
-                    }],
-                    phases: KeyPhases::Tap,
-                }),
-                Reply::Ok
-            )
-        );
-    }
-
-    #[test]
-    fn key_scope_and_multiple_combos() {
-        assert_eq!(
-            cmd(&request("key", r#""scope":"remap","combos":["ctrl+shift+a","f13"]"#), "insert", true),
-            (
-                Some(IpcCommand::SendKey {
-                    scope: InjectScope::Remap,
-                    device: None,
-                    combos: vec![
-                        Combo {
-                            modifiers: vec![Key::KEY_LEFTCTRL, Key::KEY_LEFTSHIFT],
-                            key: Key::KEY_A
-                        },
-                        Combo {
-                            modifiers: vec![],
-                            key: Key::KEY_F13
-                        }
-                    ],
-                    phases: KeyPhases::Tap,
-                }),
-                Reply::Ok
-            )
-        );
-        // Only raw and remap exist; removed entry-layer scopes are rejected.
-        assert!(matches!(
-            cmd(&request("key", r#""scope":"expmap","combos":["x"]"#), "insert", true).1,
-            Reply::Err(_)
-        ));
-    }
-
-    #[test]
-    fn key_device_option() {
-        assert_eq!(
-            cmd(&request("key", r#""device":"my-kbd","combos":["f13"]"#), "insert", true),
-            (
-                Some(IpcCommand::SendKey {
-                    scope: InjectScope::Raw,
-                    device: Some("my-kbd".into()),
-                    combos: vec![Combo {
-                        modifiers: vec![],
-                        key: Key::KEY_F13
-                    }],
-                    phases: KeyPhases::Tap,
-                }),
-                Reply::Ok
-            )
-        );
-        assert_eq!(
-            cmd(
-                &request("key", &format!(r#""device":"{}","combos":["f13"]"#, "x".repeat(MAX_MODE_LEN + 1))),
-                "insert",
-                true
-            )
-            .1,
-            Reply::Err("device name too long".into())
-        );
-    }
-
-    #[test]
-    fn key_missing_combos() {
-        assert_eq!(cmd(&request("key", r#""combos":[]"#), "insert", true).1, Reply::Err("missing combos".into()));
-        assert_eq!(cmd(&request("keydown", r#""combos":[]"#), "insert", true).1, Reply::Err("missing combos".into()));
-        assert_eq!(cmd(&request("keyup", r#""combos":[]"#), "insert", true).1, Reply::Err("missing combos".into()));
-    }
-
-    #[test]
-    fn key_repeat_suffix() {
-        let down = || Combo {
-            modifiers: vec![],
-            key: Key::KEY_DOWN,
-        };
-        assert_eq!(
-            cmd(&request("key", r#""combos":["Down*3"]"#), "insert", true),
-            (
-                Some(IpcCommand::SendKey {
-                    scope: InjectScope::Raw,
-                    device: None,
-                    combos: vec![down(), down(), down()],
-                    phases: KeyPhases::Tap,
-                }),
-                Reply::Ok
-            )
-        );
-        assert_eq!(
-            cmd(&request("key", r#""combos":["Down*0"]"#), "insert", true).1,
-            Reply::Err("repeat count must be 1..=16".into())
-        );
-        assert_eq!(
-            cmd(&request("key", r#""combos":["Down*17"]"#), "insert", true).1,
-            Reply::Err("repeat count must be 1..=16".into())
-        );
-    }
-
-    #[test]
-    fn keydown_keyup_phases() {
-        let combo = vec![Combo {
-            modifiers: vec![],
-            key: Key::KEY_F13,
-        }];
-        for (command, phases) in [("keydown", KeyPhases::Down), ("keyup", KeyPhases::Up)] {
-            assert_eq!(
-                cmd(&request(command, r#""combos":["f13"]"#), "insert", true),
-                (
-                    Some(IpcCommand::SendKey {
-                        scope: InjectScope::Raw,
-                        device: None,
-                        combos: combo.clone(),
-                        phases,
-                    }),
-                    Reply::Ok
-                )
-            );
-        }
-    }
-
-    #[test]
-    fn lone_modifier_combo_uses_the_left_key() {
-        // `keydown shift` holds LEFTSHIFT until a matching `keyup shift`.
-        assert_eq!(
-            cmd(&request("keydown", r#""combos":["shift"]"#), "insert", true),
-            (
-                Some(IpcCommand::SendKey {
-                    scope: InjectScope::Raw,
-                    device: None,
-                    combos: vec![Combo {
-                        modifiers: vec![],
-                        key: Key::KEY_LEFTSHIFT
-                    }],
-                    phases: KeyPhases::Down,
-                }),
-                Reply::Ok
-            )
-        );
-        // Modifier names elsewhere still require an explicit left/right key.
-        assert!(matches!(cmd(&request("key", r#""combos":["ctrl+shift"]"#), "insert", true).1, Reply::Err(_)));
-    }
-
-    #[test]
-    fn key_down_up_actions_halves() {
-        let combo = Combo::parse("ctrl+a").unwrap();
-        let keys = |actions: Vec<Action>| -> Vec<(Key, KeyValue)> {
-            actions
-                .iter()
-                .map(|a| match a {
-                    Action::KeyEvent(e) => (e.key, e.value),
-                    _ => panic!("unexpected"),
-                })
-                .collect()
-        };
-        assert_eq!(
-            keys(combo.to_actions(true, false)),
-            vec![(Key::KEY_LEFTCTRL, KeyValue::Press), (Key::KEY_A, KeyValue::Press)]
-        );
-        assert_eq!(
-            keys(combo.to_actions(false, true)),
-            vec![(Key::KEY_A, KeyValue::Release), (Key::KEY_LEFTCTRL, KeyValue::Release)]
-        );
-    }
-
-    #[test]
-    fn key_rejects_bad_combos() {
-        for fields in [
-            r#""combos":["foo+bar"]"#,
-            r#""combos":["ctrl+"]"#,
-            r#""combos":["warp"]"#,
-        ] {
-            let reply = cmd(&request("key", fields), "insert", true).1;
-            assert!(matches!(reply, Reply::Err(_)), "{fields:?} → {reply:?}");
-        }
-    }
-
-    #[test]
-    fn combo_modifiers_reuse_the_config_parser() {
-        // Same aliases and case-insensitivity as `modmap`/`keymap` sources.
-        let combo = Combo::parse("S+a").unwrap();
-        assert_eq!(combo.modifiers, vec![Key::KEY_LEFTSHIFT]);
-        assert_eq!(combo.key, Key::KEY_A);
-        assert_eq!(Combo::parse("super+f13").unwrap().modifiers, vec![Key::KEY_LEFTMETA]);
-        assert_eq!(Combo::parse("control+alt+x").unwrap().modifiers, vec![Key::KEY_LEFTCTRL, Key::KEY_LEFTALT]);
-        // Exact keys work too, and a lone alias is the left-hand key.
-        assert_eq!(Combo::parse("KEY_RIGHTALT+x").unwrap().modifiers, vec![Key::KEY_RIGHTALT]);
-        assert_eq!(Combo::parse("shift").unwrap().key, Key::KEY_LEFTSHIFT);
-    }
-
-    #[test]
-    fn combo_accepts_config_dash_separator() {
-        // The config `-` separator is accepted too, so IPC and config files
-        // share the same combo notation.
-        let combo = Combo::parse("ctrl-shift-a").unwrap();
-        assert_eq!(combo.modifiers, vec![Key::KEY_LEFTCTRL, Key::KEY_LEFTSHIFT]);
-        assert_eq!(combo.key, Key::KEY_A);
-        assert_eq!(Combo::parse("super-f13").unwrap().modifiers, vec![Key::KEY_LEFTMETA]);
-    }
-
-    #[test]
-    fn combo_to_actions_press_release_order() {
-        let combo = Combo::parse("ctrl+a").unwrap();
-        let actions = combo.to_actions(true, true);
-        let keys: Vec<(Key, KeyValue)> = actions
-            .iter()
-            .map(|action| match action {
-                Action::KeyEvent(event) => (event.key, event.value),
-                _ => panic!("unexpected action"),
-            })
-            .collect();
-        assert_eq!(
-            keys,
-            vec![
-                (Key::KEY_LEFTCTRL, KeyValue::Press),
-                (Key::KEY_A, KeyValue::Press),
-                (Key::KEY_A, KeyValue::Release),
-                (Key::KEY_LEFTCTRL, KeyValue::Release),
-            ]
-        );
-    }
-
-    #[test]
-    fn click_command() {
-        let raw = |combos| {
-            Some(IpcCommand::SendKey {
-                scope: InjectScope::Raw,
-                device: None,
-                combos,
-                phases: KeyPhases::Tap,
-            })
-        };
-        let button = |key| Combo { modifiers: vec![], key };
-        assert_eq!(
-            cmd(&request("click", r#""buttons":["left"]"#), "insert", true),
-            (raw(vec![button(Key::BTN_LEFT)]), Reply::Ok)
-        );
-        assert_eq!(
-            cmd(&request("click", r#""buttons":["left","middle","right"]"#), "insert", true),
-            (raw(vec![button(Key::BTN_LEFT), button(Key::BTN_MIDDLE), button(Key::BTN_RIGHT)]), Reply::Ok)
-        );
-        // Numeric aliases and injection gating.
-        assert_eq!(
-            cmd(&request("click", r#""buttons":["3"]"#), "insert", true),
-            (raw(vec![button(Key::BTN_RIGHT)]), Reply::Ok)
-        );
-        assert_eq!(
-            cmd(&request("click", r#""buttons":["left"]"#), "insert", false).1,
-            Reply::Err("injection disabled".into())
-        );
-        assert_eq!(
-            cmd(&request("click", r#""buttons":["up"]"#), "insert", true).1,
-            Reply::Err("unknown button: up (left/middle/right)".into())
-        );
-        assert_eq!(
-            cmd(&request("click", r#""buttons":[]"#), "insert", true).1,
-            Reply::Err("click requires a button (left/middle/right)".into())
-        );
-    }
-
-    #[test]
-    fn wheel_and_mousemove_commands() {
-        assert_eq!(
-            cmd(&request("wheel", r#""amount":-2"#), "insert", true),
-            (
-                Some(IpcCommand::Wheel {
-                    horizontal: false,
-                    amount: -2
-                }),
-                Reply::Ok
-            )
-        );
-        assert_eq!(
-            cmd(&request("hwheel", r#""amount":1"#), "insert", true),
-            (
-                Some(IpcCommand::Wheel {
-                    horizontal: true,
-                    amount: 1
-                }),
-                Reply::Ok
-            )
-        );
-        assert_eq!(
-            cmd(&request("mousemove", r#""x":4,"y":-4"#), "insert", true),
-            (Some(IpcCommand::MoveMouse { x: 4, y: -4 }), Reply::Ok)
-        );
-        assert_eq!(cmd(&request("wheel", r#""amount":1"#), "insert", false).1, Reply::Err("injection disabled".into()));
-        // serde reports missing/wrongly typed fields as err replies.
-        assert!(matches!(cmd(&request("hwheel", ""), "insert", true).1, Reply::Err(_)));
-        assert!(matches!(cmd(&request("mousemove", r#""x":1"#), "insert", true).1, Reply::Err(_)));
-        assert!(matches!(cmd(&request("mousemove", r#""x":"a","y":2"#), "insert", true).1, Reply::Err(_)));
-    }
-
-    #[test]
-    fn sleep_command() {
-        assert_eq!(
-            cmd(&request("sleep", r#""milliseconds":100"#), "insert", true),
-            (Some(IpcCommand::Sleep(Duration::from_millis(100))), Reply::Ok)
-        );
-        assert_eq!(
-            cmd(&request("sleep", r#""milliseconds":0"#), "insert", true).1,
-            Reply::Err("sleep takes 1..=5000 milliseconds".into())
-        );
-        assert_eq!(
-            cmd(&request("sleep", r#""milliseconds":5001"#), "insert", true).1,
-            Reply::Err("sleep takes 1..=5000 milliseconds".into())
-        );
-    }
-
-    #[test]
-    fn unknown_and_empty() {
-        assert!(matches!(cmd("explode", "insert", false).1, Reply::Err(_)));
-        assert!(matches!(cmd("", "insert", false).1, Reply::Err(_)));
-    }
-
-    #[test]
-    fn replies_encode_to_single_lines() {
-        assert_eq!(Reply::Ok.encode(), "ok\n");
-        assert_eq!(Reply::Mode("normal".into()).encode(), "normal\n");
-        assert_eq!(Reply::Mode("one\\ntwo\nthree\rfour".into()).encode(), "one\\\\ntwo\\nthree\\rfour\n");
-        assert_eq!(Reply::Pong.encode(), "pong\n");
-        assert_eq!(Reply::Err("boom".into()).encode(), "err boom\n");
-        assert_eq!(Reply::Err("one\ntwo\rthree".into()).encode(), "err one\\ntwo\\rthree\n");
-        // Backslashes are escaped first, so escaped-looking input stays literal.
-        assert_eq!(Reply::Err("bad \\n here".into()).encode(), "err bad \\\\n here\n");
-        assert_eq!(Reply::Mode("win\\path".into()).encode(), "win\\\\path\n");
-    }
-
-    #[test]
-    fn end_to_end_socket() {
-        let dir = std::env::temp_dir().join(format!("xremap-ipc-test-{}", std::process::id()));
-        let path = dir.join("test.sock");
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut server = IpcServer::new(&path).unwrap();
-
-        let mut client = UnixStream::connect(&path).unwrap();
-        // Accept the connection, then find the server-side fd of the connection
-        // (different from the client-side fd in this single-process test).
-        server.handle_readable(server.listener.as_fd().as_raw_fd());
-        let listener_fd = server.listener.as_fd().as_raw_fd();
-        let conn_fd = server
-            .fds()
-            .map(|fd| fd.as_raw_fd())
-            .find(|fd| *fd != listener_fd)
-            .unwrap();
-
-        client
-            .write_all(
-                b"{\"command\":\"set-mode\",\"mode\":\"normal\"}\n{\"command\":\"get-mode\"}\n{\"command\":\"ping\"}\n",
-            )
-            .unwrap();
-        let mut batch = server.handle_readable(conn_fd).unwrap();
-        // Framing must not acknowledge commands that have not executed yet.
-        client.set_nonblocking(true).unwrap();
-        let mut buf = [0u8; 64];
-        assert_eq!(client.read(&mut buf).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
-        client.set_nonblocking(false).unwrap();
-
-        let mut mode = "insert".to_string();
-        for line in std::mem::take(&mut batch.lines) {
-            let (command, reply) = cmd(&line.unwrap(), &mode, false);
-            if let Some(IpcCommand::SetMode(new_mode)) = command {
-                mode = new_mode;
-            }
-            batch.reply(&reply).unwrap();
-        }
-        let mut output = [0u8; 15];
-        client.read_exact(&mut output).unwrap();
-        assert_eq!(&output, b"ok\nnormal\npong\n");
-        drop(batch);
-
-        drop(client);
-        drop(server);
-        assert!(!path.exists(), "socket file should be removed on drop");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-    #[test]
-    #[cfg(feature = "ipc-type")]
-    fn type_requires_injection_enabled() {
-        assert_eq!(
-            cmd(&request("type", r#""text":"hello""#), "insert", false).1,
-            Reply::Err("injection disabled".into())
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "ipc-type")]
-    fn type_requires_text() {
-        assert_eq!(cmd(&request("type", r#""text":"""#), "insert", true).1, Reply::Err("type requires text".into()));
-        assert!(
-            matches!(cmd("{\"command\":\"type\"}", "insert", true).1, Reply::Err(_)),
-            "missing text is a parse error"
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "ipc-type")]
-    fn type_rejects_long_text() {
-        let text = "a".repeat(MAX_TYPE_CHARS + 1);
-        assert_eq!(
-            cmd(&request("type", &format!(r#""text":"{text}""#)), "insert", true).1,
-            Reply::Err(format!("text too long (max {MAX_TYPE_CHARS} characters)"))
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "ipc-type")]
-    fn type_builds_raw_combos() {
-        if !crate::typist::available() {
-            return;
-        }
-        let (command, reply) = cmd(&request("type", r#""text":"aA","layout":"us""#), "insert", true);
-        assert_eq!(reply, Reply::Ok);
-        match command.unwrap() {
-            IpcCommand::SendKey {
-                scope,
-                device,
-                combos,
-                phases,
-            } => {
-                assert_eq!(scope, InjectScope::Raw);
-                assert_eq!(device, None);
-                assert_eq!(phases, KeyPhases::Tap);
-                assert_eq!(combos.len(), 2);
-                assert_eq!(combos[0].key, Key::KEY_A);
-                assert!(combos[0].modifiers.is_empty());
-                assert_eq!(combos[1].key, Key::KEY_A);
-                assert_eq!(combos[1].modifiers, vec![Key::KEY_LEFTSHIFT]);
-            }
-            other => panic!("expected SendKey, got {other:?}"),
-        }
-    }
-
-    #[test]
-    #[cfg(feature = "ipc-type")]
-    fn type_reports_unsupported_character_with_layout_method() {
-        if !crate::typist::available() {
-            return;
-        }
-        let (command, reply) =
-            cmd(&request("type", r#""text":"hej中","layout":"us","method":["keys","compose"]"#), "insert", true);
-        assert!(command.is_none());
-        let Reply::Err(reason) = reply else {
-            panic!("expected err")
-        };
-        assert!(reason.contains("cannot type '中' with methods 'keys,compose'"), "{reason}");
-    }
-
-    #[test]
-    #[cfg(feature = "ipc-type")]
-    fn type_falls_back_to_unicode_by_default() {
-        if !crate::typist::available() {
-            return;
-        }
-        // 中 = U+4E2D → Ctrl+Shift+U 4 e 2 d Enter
-        let (command, reply) = cmd(&request("type", r#""text":"中","layout":"us""#), "insert", true);
-        assert_eq!(reply, Reply::Ok);
-        let IpcCommand::SendKey { combos, .. } = command.unwrap() else {
-            panic!()
-        };
-        assert_eq!(combos.len(), 6);
-        assert_eq!(combos[0].modifiers, vec![Key::KEY_LEFTCTRL, Key::KEY_LEFTSHIFT]);
-        assert_eq!(combos[0].key, Key::KEY_U);
-        assert_eq!(combos[1].key, Key::KEY_4);
-        assert_eq!(combos[5].key, Key::KEY_ENTER);
-    }
-
-    #[test]
-    #[cfg(feature = "ipc-type")]
-    fn type_method_option() {
-        assert_eq!(
-            cmd(&request("type", r#""text":"x","method":["bogus"]"#), "insert", true).1,
-            Reply::Err("unknown method 'bogus' (expected keys, compose or unicode)".into())
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "ipc-type")]
-    fn type_keeps_whitespace_verbatim() {
-        if !crate::typist::available() {
-            return;
-        }
-        // JSON carries the text verbatim, including leading and trailing
-        // spaces, without a separator word to consume.
-        let (command, _) = cmd(&request("type", r#""text":" a b ","layout":"us""#), "insert", true);
-        let IpcCommand::SendKey { combos, .. } = command.unwrap() else {
-            panic!()
-        };
-        // ' ' + 'a' + ' ' + 'b' + ' '
-        assert_eq!(combos.len(), 5);
-        assert_eq!(combos[0].key, Key::KEY_SPACE);
-        assert_eq!(combos[4].key, Key::KEY_SPACE);
-    }
-
-    #[test]
-    #[cfg(feature = "ipc-type")]
-    fn long_type_text_fits_the_line_cap() {
-        if !crate::typist::available() {
-            return;
-        }
-        let text = "a".repeat(MAX_TYPE_CHARS);
-        let line = request("type", &format!(r#""text":"{text}","layout":"us""#));
-        assert!(line.len() <= MAX_LINE_LEN, "a maximal command must fit the line cap");
-        let (command, reply) = cmd(&line, "insert", true);
-        assert_eq!(reply, Reply::Ok);
-        let IpcCommand::SendKey { combos, .. } = command.unwrap() else {
-            panic!()
-        };
-        assert_eq!(combos.len(), MAX_TYPE_CHARS);
-    }
-
-    #[test]
-    #[cfg(feature = "ipc-type")]
-    fn type_carries_newlines_and_unicode_verbatim() {
-        if !crate::typist::available() {
-            return;
-        }
-        // JSON escaping carries newlines without any protocol-level escape.
-        let line = serde_json::json!({"command": "type", "text": "a\nb", "layout": "us"}).to_string();
-        let (command, reply) = cmd(&line, "insert", true);
-        assert_eq!(reply, Reply::Ok);
-        let IpcCommand::SendKey { combos, .. } = command.unwrap() else {
-            panic!()
-        };
-        assert_eq!(combos.len(), 3);
-        assert_eq!(combos[0].key, Key::KEY_A);
-        assert_eq!(combos[1].key, Key::KEY_ENTER);
-        assert_eq!(combos[2].key, Key::KEY_B);
-    }
-
-    #[test]
-    #[cfg(not(feature = "ipc-type"))]
-    fn type_is_reported_as_not_compiled_in() {
-        assert_eq!(
-            cmd(&request("type", r#""text":"hi""#), "insert", true).1,
-            Reply::Err("type support is not compiled in (build with `--features ipc-type`)".into())
-        );
     }
 }

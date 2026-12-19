@@ -239,7 +239,7 @@ fn process_event(
                                 event,
                                 &mut left,
                                 candidates,
-                                &lookup_map,
+                                lookup_map,
                                 &mut emit,
                                 wmclient,
                                 timeout_manager,

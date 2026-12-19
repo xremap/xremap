@@ -21,7 +21,9 @@ impl<T> VecOrSingle<T> {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
+#[derive(Default)]
 pub enum VectorOrSingleOrNull<T> {
+    #[default]
     NoAction,
     Single(T),
     Vec(Vec<T>),
@@ -34,12 +36,6 @@ impl<T> VectorOrSingleOrNull<T> {
             VectorOrSingleOrNull::Single(action) => vec![action],
             VectorOrSingleOrNull::Vec(actions) => actions,
         }
-    }
-}
-
-impl<T> Default for VectorOrSingleOrNull<T> {
-    fn default() -> Self {
-        Self::NoAction
     }
 }
 

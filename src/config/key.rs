@@ -55,7 +55,7 @@ pub fn parse_key(input: &str) -> Result<Key, Box<dyn Error>> {
     // By key code, (e.g. CODE_123)
     if name.starts_with("CODE_") {
         let key_code = name.replacen("CODE_", "", 1);
-        let key_code = u16::from_str_radix(&key_code, 10).context(format!("Invalid key_code: {name}"))?;
+        let key_code = key_code.parse::<u16>().context(format!("Invalid key_code: {name}"))?;
         return Ok(Key(key_code));
     }
 
