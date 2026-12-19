@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod inputevent_formatter;
+pub mod stream_controller;
 pub mod xremap_controller;
 
 use crate::common::inputevent_formatter::get_pretty_events;

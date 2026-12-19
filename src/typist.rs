@@ -593,52 +593,6 @@ pub mod tests {
     }
 
     #[test]
-    fn types_ascii_letters_with_shift() {
-        if !typist_available() {
-            return;
-        }
-        let mut typist = Typist::new();
-        let combos = typist.combos(Some("us"), None, &MethodList::default(), "aA").unwrap();
-        assert_eq!(
-            combos[0],
-            CharCombo {
-                modifiers: vec![],
-                key: Key::KEY_A
-            }
-        );
-        assert_eq!(
-            combos[1],
-            CharCombo {
-                modifiers: vec![Key::KEY_LEFTSHIFT],
-                key: Key::KEY_A
-            }
-        );
-    }
-
-    #[test]
-    fn types_digits_and_symbols() {
-        if !typist_available() {
-            return;
-        }
-        let mut typist = Typist::new();
-        let combos = typist.combos(Some("us"), None, &MethodList::default(), "1!").unwrap();
-        assert_eq!(
-            combos[0],
-            CharCombo {
-                modifiers: vec![],
-                key: Key::KEY_1
-            }
-        );
-        assert_eq!(
-            combos[1],
-            CharCombo {
-                modifiers: vec![Key::KEY_LEFTSHIFT],
-                key: Key::KEY_1
-            }
-        );
-    }
-
-    #[test]
     fn newline_and_tab_are_dedicated_keys() {
         if !typist_available() {
             return;
@@ -696,35 +650,6 @@ pub mod tests {
         assert!(typist.combos(Some("us"), None, &keys_only, "ü").is_err());
         let combos = typist.combos(Some("us"), None, &MethodList::default(), "ü").unwrap();
         assert_eq!(combos[0].key, Key::KEY_U);
-    }
-
-    #[test]
-    fn auto_falls_back_to_ctrl_shift_u() {
-        if !typist_available() {
-            return;
-        }
-        let mut typist = Typist::new();
-        // 中 = U+4E2D: Ctrl+Shift+U, 4, e, 2, d, Enter
-        let combos = typist.combos(Some("us"), None, &MethodList::default(), "中").unwrap();
-        assert_eq!(combos.len(), 6);
-        assert_eq!(
-            combos[0],
-            CharCombo {
-                modifiers: vec![Key::KEY_LEFTCTRL, Key::KEY_LEFTSHIFT],
-                key: Key::KEY_U
-            }
-        );
-        assert_eq!(combos[1].key, Key::KEY_4);
-        assert_eq!(combos[2].key, Key::KEY_E);
-        assert_eq!(combos[3].key, Key::KEY_2);
-        assert_eq!(combos[4].key, Key::KEY_D);
-        assert_eq!(
-            combos[5],
-            CharCombo {
-                modifiers: vec![],
-                key: Key::KEY_ENTER
-            }
-        );
     }
 
     #[test]

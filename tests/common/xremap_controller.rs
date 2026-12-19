@@ -1,3 +1,4 @@
+use crate::common::stream_controller::StreamController;
 use crate::common::{
     get_random_device_name, get_virtual_device, key_press, key_release, try_fetch_events, wait_for_device,
     wait_for_grabbed, VirtualDeviceInfo,
@@ -7,6 +8,7 @@ use evdev::{Device, EventType, InputEvent, KeyCode as Key};
 use std::cell::Cell;
 use std::io::Write;
 use std::iter::repeat_with;
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -333,6 +335,11 @@ impl XremapController {
 
     pub fn get_ipc_path(&self) -> &str {
         self.ipc_path.as_ref().unwrap()
+    }
+
+    pub fn get_ipc_stream(&self) -> anyhow::Result<StreamController> {
+        let stream = UnixStream::connect(self.get_ipc_path())?;
+        StreamController::new(stream)
     }
 
     pub fn log(&self, str: &str) {
