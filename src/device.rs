@@ -7,7 +7,7 @@ use evdev::{AttributeSet, BusType, Device, EventType, InputEvent, InputId, KeyCo
 use log::debug;
 use nix::libc::EBUSY;
 use std::collections::HashMap;
-use std::fs::{self, read_dir};
+use std::fs::{self};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -63,14 +63,29 @@ pub fn output_device(
 }
 
 // We can't know the device path from evdev::enumerate(). So we re-implement it.
+#[cfg(not(feature = "udev"))]
 fn input_devices() -> anyhow::Result<Vec<InputDevice>> {
-    Ok(read_dir("/dev/input")
+    Ok(std::fs::read_dir("/dev/input")
         .map_err(|err| anyhow::format_err!("Failed to read /dev/input: {err}"))?
         .filter_map(|entry| {
             // Allow "Permission denied" when opening the current process's own device.
             open_device(entry.ok()?.path())
         })
         .collect())
+}
+
+#[cfg(feature = "udev")]
+fn input_devices() -> anyhow::Result<Vec<InputDevice>> {
+    let mut enumerator = udev::Enumerator::new()?;
+    enumerator.match_subsystem("input")?;
+    enumerator.match_is_initialized()?;
+    let paths = enumerator
+        .scan_devices()?
+        .filter_map(|device| device.devnode().map(PathBuf::from))
+        .filter(|path| path.starts_with("/dev/input"))
+        .filter_map(open_device)
+        .collect();
+    Ok(paths)
 }
 
 pub fn select_input_devices(
@@ -80,21 +95,7 @@ pub fn select_input_devices(
     watch: bool,
     own_device: &str,
 ) -> anyhow::Result<HashMap<PathBuf, InputDevice>> {
-    select_input_devices_from_paths(device_opts, ignore_opts, mouse, watch, own_device, None)
-}
-
-pub(crate) fn select_input_devices_from_paths(
-    device_opts: &[String],
-    ignore_opts: &[String],
-    mouse: bool,
-    watch: bool,
-    own_device: &str,
-    paths: Option<Vec<PathBuf>>,
-) -> anyhow::Result<HashMap<PathBuf, InputDevice>> {
-    let mut devices = match paths {
-        Some(paths) => paths.into_iter().filter_map(open_device).collect(),
-        None => input_devices()?,
-    };
+    let mut devices = input_devices()?;
     devices.sort();
 
     if devices.is_empty() {

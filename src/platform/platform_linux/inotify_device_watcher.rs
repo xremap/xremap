@@ -24,11 +24,6 @@ impl InotifyDeviceWatcher {
         Ok(Some(Self { inotify }))
     }
 
-    /// Returns None as inotify cannot enumerate devices; the caller scans /dev/input instead.
-    pub fn initial_device_paths(&self) -> anyhow::Result<Option<Vec<PathBuf>>> {
-        Ok(None)
-    }
-
     pub fn read_events(&self) -> anyhow::Result<Vec<PathBuf>> {
         Ok(self
             .inotify
