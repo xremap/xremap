@@ -24,7 +24,7 @@ pub struct ParseCombo {
 }
 
 impl ParseCombo {
-    pub fn as_is(self) -> KeyCombo {
+    pub fn into(self) -> KeyCombo {
         KeyCombo {
             key: self.key,
             modifiers: self.modifiers,
@@ -40,12 +40,12 @@ impl ParseCombo {
                 }
                 EmitMode::Combo => {
                     // Default key-combo when no explicit modifiers.
-                    vec![KeymapAction::KeyCombo(self.as_is())]
+                    vec![KeymapAction::KeyCombo(self.into())]
                 }
             }
         } else {
             // If user has chosen explicit modifiers, it has to be a key combo.
-            vec![KeymapAction::KeyCombo(self.as_is())]
+            vec![KeymapAction::KeyCombo(self.into())]
         }
     }
 }
