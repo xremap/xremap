@@ -136,6 +136,10 @@ struct Masks {
 pub struct Typist {
     /// Compiled per (layout, variant); `None` caches a failed compilation.
     keymaps: HashMap<(String, String), Option<Keymap>>,
+    /// Default layout
+    layout: String,
+    /// Default layout variant
+    variant: String,
 }
 
 struct Keymap {
@@ -164,8 +168,15 @@ impl Default for Typist {
 
 impl Typist {
     pub fn new() -> Self {
+        let layout = std::env::var("XKB_DEFAULT_LAYOUT")
+            .ok()
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(|| "us".to_string());
+        let variant = std::env::var("XKB_DEFAULT_VARIANT").ok().unwrap_or_default();
         Self {
             keymaps: HashMap::new(),
+            layout,
+            variant,
         }
     }
 
@@ -179,14 +190,8 @@ impl Typist {
         methods: &MethodList,
         text: &str,
     ) -> Result<Vec<Combo>, String> {
-        let layout = layout
-            .map(str::to_string)
-            .or_else(|| std::env::var("XKB_DEFAULT_LAYOUT").ok().filter(|l| !l.is_empty()))
-            .unwrap_or_else(|| "us".to_string());
-        let variant = variant
-            .map(str::to_string)
-            .or_else(|| std::env::var("XKB_DEFAULT_VARIANT").ok())
-            .unwrap_or_default();
+        let layout = layout.map(str::to_string).unwrap_or_else(|| self.layout.clone());
+        let variant = variant.map(str::to_string).unwrap_or_else(|| self.variant.clone());
 
         let keymap = self
             .keymap(&layout, &variant)?
