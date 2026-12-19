@@ -192,10 +192,8 @@ impl Typist {
     ) -> Result<Vec<Combo>, String> {
         let layout = layout.map(str::to_string).unwrap_or_else(|| self.layout.clone());
         let variant = variant.map(str::to_string).unwrap_or_else(|| self.variant.clone());
+        let keymap = self.keymap(&layout, &variant)?;
 
-        let keymap = self
-            .keymap(&layout, &variant)?
-            .ok_or_else(|| format!("cannot compile XKB keymap for layout '{layout}'"))?;
         let mut combos = Vec::with_capacity(text.chars().count());
         for ch in text.chars() {
             // Newline and tab are dedicated keys on every layout.
@@ -208,13 +206,16 @@ impl Typist {
         Ok(combos)
     }
 
-    fn keymap(&mut self, layout: &str, variant: &str) -> Result<Option<&Keymap>, String> {
+    fn keymap(&mut self, layout: &str, variant: &str) -> Result<&Keymap, String> {
         let key = (layout.to_string(), variant.to_string());
         if !self.keymaps.contains_key(&key) {
-            let compiled = Keymap::compile(layout, variant);
-            self.keymaps.insert(key.clone(), compiled);
+            self.keymaps.insert(key.clone(), Keymap::compile(layout, variant));
         }
-        Ok(self.keymaps.get(&key).and_then(|km| km.as_ref()))
+        match self.keymaps.get(&key) {
+            Some(Some(keymap)) => Ok(keymap),
+            Some(None) => Err(format!("cannot compile XKB keymap for layout '{layout}'")),
+            _ => unreachable!(),
+        }
     }
 }
 
@@ -510,7 +511,7 @@ pub mod tests {
                 .is_err());
             // Ω also has a direct key on de; inspect the sequence table to
             // verify the custom Compose file was actually loaded.
-            assert_eq!(typist.keymap("de", "").unwrap().unwrap().sequences[&'Ω'].len(), 2);
+            assert_eq!(typist.keymap("de", "").unwrap().sequences[&'Ω'].len(), 2);
             return;
         }
         let dir = std::env::temp_dir().join(format!("xremap-compose-{}-{:x}", std::process::id(), fastrand::u64(..)));
