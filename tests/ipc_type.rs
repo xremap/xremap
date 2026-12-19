@@ -14,6 +14,7 @@ pub fn e2e_hello_ipc_type() -> anyhow::Result<()> {
     let mut ctrl = XremapController::builder()
         .ipc_inject(true)
         .config_with_ipc("")?
+        .allow_stdio_errors(true)
         .build()?;
 
     assert_eq!("ok\n", ctrl.ipc_client(vec!["type", "hi"])?);
@@ -111,6 +112,7 @@ pub fn e2e_ipc_type_more() -> anyhow::Result<()> {
     let mut ctrl = XremapController::builder()
         .ipc_inject(true)
         .config_with_ipc("")?
+        .allow_stdio_errors(true)
         .build()?;
 
     // Combos needed for output
