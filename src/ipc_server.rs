@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::action::Action;
-use crate::client_mode::{ClientCommand, MethodList};
+use crate::client_mode::{ClientCommand, MethodList, TypingMethod};
 use crate::config::key::parse_key;
 use crate::config::key_aliases::pre_load_key_aliases;
 use crate::config::key_combo::parse_modifier_alias;
@@ -474,7 +474,7 @@ fn parse_type_request(
     text: Vec<String>,
     layout: Option<String>,
     variant: Option<String>,
-    method: Option<Vec<String>>,
+    method: Option<Vec<TypingMethod>>,
     typist: &mut Typist,
 ) -> Result<IpcCommand, String> {
     if !crate::typist::AVAILABLE {
@@ -487,7 +487,7 @@ fn parse_type_request(
     if text.chars().count() > MAX_TYPE_CHARS {
         return Err(format!("text too long (max {MAX_TYPE_CHARS} characters)"));
     }
-    let methods = MethodList::parse(method.as_deref().unwrap_or_default())?;
+    let methods = MethodList::parse(method.unwrap_or_default())?;
     let combos: Vec<Combo> = typist
         .combos(layout.as_deref(), variant.as_deref(), &methods, &text)
         .map_err(|err| err.to_string())?

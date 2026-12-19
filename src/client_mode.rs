@@ -121,7 +121,7 @@ pub enum ClientCommand {
         /// `unicode` (the Ctrl+Shift+U sequence). Default: `keys,compose,unicode`.
         #[arg(long, value_delimiter = ',', value_name = "METHODS")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        method: Option<Vec<String>>,
+        method: Option<Vec<TypingMethod>>,
         /// Read the text from stdin instead of the arguments.
         #[arg(long, conflicts_with = "text")]
         #[serde(skip)]
@@ -134,7 +134,8 @@ pub enum ClientCommand {
 }
 
 /// One way a character can be typed, tried in the user's priority order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
 pub enum TypingMethod {
     /// A key of the layout itself (with Shift/AltGr when needed).
     Keys,
@@ -144,31 +145,18 @@ pub enum TypingMethod {
     Unicode,
 }
 
-impl TypingMethod {
-    pub fn parse(word: &str) -> Option<TypingMethod> {
-        match word {
-            "keys" => Some(TypingMethod::Keys),
-            "compose" => Some(TypingMethod::Compose),
-            "unicode" => Some(TypingMethod::Unicode),
-            _ => None,
-        }
-    }
-}
-
 /// The user's priority order; `keys,compose,unicode` is the default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MethodList(pub Vec<TypingMethod>);
 
 impl MethodList {
     /// Parse a comma-separated `--method` value; empty means the default.
-    pub fn parse(words: &[String]) -> Result<MethodList, String> {
+    pub fn parse(words: Vec<TypingMethod>) -> Result<MethodList, String> {
         if words.is_empty() {
             return Ok(Self::default());
         }
         let mut methods = Vec::with_capacity(words.len());
-        for word in words {
-            let method = TypingMethod::parse(word)
-                .ok_or_else(|| format!("unknown method '{word}' (expected keys, compose or unicode)"))?;
+        for method in words {
             if !methods.contains(&method) {
                 methods.push(method);
             }
@@ -363,7 +351,7 @@ mod tests {
             serde_json::to_string(&ClientCommand::Type {
                 layout: Some("us".to_string()),
                 variant: None,
-                method: Some(vec!["keys".to_string(), "unicode".to_string()]),
+                method: Some(vec![TypingMethod::Keys, TypingMethod::Unicode]),
                 stdin: false,
                 text: vec!["中文".to_string()]
             })
