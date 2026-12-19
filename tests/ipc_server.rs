@@ -5,7 +5,7 @@ use crate::common::xremap_controller::XremapController;
 use evdev::KeyCode;
 use indoc::indoc;
 use serde_json::json;
-use std::io::{BufRead, BufReader, Error, Write};
+use std::io::{BufRead, BufReader, Error, ErrorKind, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
@@ -131,8 +131,12 @@ pub fn e2e_ipc_max_line_length() -> anyhow::Result<()> {
     let ctrl = XremapController::builder().config_with_ipc("")?.build()?;
     let mut stream = ctrl.get_ipc_stream()?;
 
-    stream.write(&vec![b'a'; ABOVE_MAX_LINE_LEN])?;
-    stream.write(b"\n")?;
+    let mut data = vec![b'a'; ABOVE_MAX_LINE_LEN];
+    data.push(b'\n');
+    match stream.write(&data) {
+        Err(err) if err.kind() == ErrorKind::BrokenPipe => {}
+        result => result?,
+    };
 
     stream.assert_read("err line too long\n")?;
     stream.assert_done()?;
@@ -145,7 +149,11 @@ pub fn e2e_ipc_no_line_ending() -> anyhow::Result<()> {
     let ctrl = XremapController::builder().config_with_ipc("")?.build()?;
     let mut stream = ctrl.get_ipc_stream()?;
 
-    stream.write(&vec![b'a'; ABOVE_MAX_LINE_LEN])?;
+    let data = &[b'a'; ABOVE_MAX_LINE_LEN];
+    match stream.write(data) {
+        Err(err) if err.kind() == ErrorKind::BrokenPipe => {}
+        result => result?,
+    };
 
     stream.assert_read("err line too long\n")?;
     stream.assert_done()?;

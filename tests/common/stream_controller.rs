@@ -18,16 +18,14 @@ impl StreamController {
         })
     }
 
-    pub fn write(&mut self, buf: &[u8]) -> anyhow::Result<()> {
-        self.reader
-            .get_mut()
-            .write_all(buf)
-            .map_err(|err| anyhow::anyhow!("{err:?}"))
+    pub fn write(&mut self, buf: &[u8]) -> std::io::Result<()> {
+        self.reader.get_mut().write_all(buf)
     }
 
     pub fn write_json(&mut self, value: &Value) -> anyhow::Result<()> {
         self.write(&value.to_string().into_bytes())?;
-        self.write(b"\n")
+        self.write(b"\n")?;
+        Ok(())
     }
 
     pub fn assert_done(&mut self) -> anyhow::Result<()> {
