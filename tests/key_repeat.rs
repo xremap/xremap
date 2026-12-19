@@ -32,9 +32,9 @@ fn e2e_keymap_action_is_not_repeated_by_default() -> Result<()> {
                 "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP7)])?;
     thread::sleep(Duration::from_millis(200));
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP7)])?;
 
     assert_events(
         ctrl.fetch()?,
@@ -60,9 +60,9 @@ fn e2e_keymap_action_is_repeated_while_held() -> Result<()> {
                 "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP7)])?;
     thread::sleep(Duration::from_millis(300));
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP7)])?;
 
     let events = ctrl.fetch()?;
 
@@ -91,9 +91,9 @@ fn e2e_key_without_remap_is_repeated_while_held() -> Result<()> {
                 "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP7)])?;
     thread::sleep(Duration::from_millis(300));
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP7)])?;
 
     let events = ctrl.fetch()?;
 
@@ -119,9 +119,9 @@ fn e2e_released_key_is_not_repeated_after_slow_action() -> Result<()> {
         .build()?;
 
     // The key is released while the action is running.
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP7)])?;
     thread::sleep(Duration::from_millis(30));
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP7)])?;
     thread::sleep(Duration::from_millis(600));
 
     assert_events(
@@ -155,9 +155,9 @@ fn e2e_device_that_repeats_by_itself_is_not_repeated_twice() -> Result<()> {
 
     let repeat = InputEvent::new(EventType::KEY.0, Key::KEY_KP7.code(), 2);
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP7), repeat])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP7), repeat])?;
     thread::sleep(Duration::from_millis(300));
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP7)])?;
 
     assert_events(
         ctrl.fetch()?,

@@ -10,7 +10,7 @@ mod common;
 pub fn e2e_keymap_no_op() -> anyhow::Result<()> {
     let mut ctrl = XremapController::new()?;
 
-    ctrl.emit_events(&vec![key_press(KeyCode::KEY_W)])?;
+    ctrl.emit_events(&[key_press(KeyCode::KEY_W)])?;
 
     assert_events(
         ctrl.fetch_until_key(KeyCode::KEY_W)?,

@@ -1,23 +1,24 @@
 use crate::action_dispatcher::ActionDispatcher;
 use crate::client::{print_open_windows, print_supported_desktops};
+use crate::client_mode::MethodList;
 use crate::config::{load_configs, Config};
 use crate::device::{
-    choose_device_name, open_device, output_device, print_device_details, print_device_list,
-    select_input_devices_from_paths, InputDevice, InputDeviceInfo,
+    choose_device_name, open_device, output_device, print_device_details, print_device_list, select_input_devices,
+    InputDevice, InputDeviceInfo,
 };
-use crate::event::{Event, RelativeEvent};
+use crate::event::Event;
 use crate::event_handler::EventHandler;
-use crate::ipc_server::{InjectScope, IpcCommand, IpcServer, KeyPhases};
+use crate::ipc_server::{Combo, InjectScope, IpcCommand, IpcServer, KeyPhases};
 use crate::key_repeater::KeyRepeater;
 use crate::main_controller::MainController;
 use crate::platform::{device_is_gone, ConfigWatcher, DeviceWatcher};
 use crate::plugin::{apply_plugin, Plugin};
 use crate::throttle_emit::ThrottleEmit;
 use crate::timeout_manager::TimeoutManager;
+use crate::typist::Typist;
 use anyhow::{anyhow, bail, Context};
 use clap::{CommandFactory, Parser, ValueEnum};
 use clap_complete::Shell;
-use evdev::RelativeAxisCode;
 use nix::sys::select::{select, FdSet};
 use nix::sys::timerfd::{ClockId, TimerFd, TimerFlags};
 use std::collections::HashMap;
@@ -261,20 +262,8 @@ pub fn xremap_cli(mut plugin: impl Plugin) -> anyhow::Result<()> {
         // Create the device watcher before scanning devices to prevent race-condition.
         let device_watcher = DeviceWatcher::new(watch_devices).context("Setting up device watcher")?;
 
-        let initial_paths = match &device_watcher {
-            Some(watcher) => watcher
-                .initial_device_paths()
-                .context("Enumerating initialized input devices")?,
-            None => None,
-        };
-        let mut input_devices = select_input_devices_from_paths(
-            &device_filter,
-            &ignore_filter,
-            mouse,
-            watch_devices,
-            &own_device,
-            initial_paths,
-        )?;
+        let mut input_devices =
+            select_input_devices(&device_filter, &ignore_filter, mouse, watch_devices, &own_device)?;
 
         // Watchers
         let mut config_watcher =
@@ -363,7 +352,7 @@ pub fn xremap_cli(mut plugin: impl Plugin) -> anyhow::Result<()> {
                         if config.notifications {
                             mainctrl.show_popup("Config error", Some(&err.to_string()));
                         }
-                        println!("Config error: {}", err.to_string());
+                        println!("Config error: {}", err);
                         continue 'event_loop;
                     }
                 },
@@ -409,30 +398,28 @@ fn event_loop(
     'event_loop: loop {
         let readable_fds = select_readable(
             input_devices.values(),
-            &device_watcher,
-            &config_watcher,
+            device_watcher,
+            config_watcher,
             ipc,
             &handler,
-            &timeout_manager,
+            timeout_manager,
             key_repeater,
         )?;
 
         if readable_fds.contains(&handler.as_fd().as_raw_fd()) {
-            match handle_events(handler, dispatcher, &config, vec![Event::OverrideTimeout], mainctrl, plugin) {
+            match handle_events(handler, dispatcher, config, vec![Event::OverrideTimeout], mainctrl, plugin) {
                 Ok(None) => {}
                 Ok(Some(main_action)) => return Ok(main_action),
                 Err(error) => println!("Error on remap timeout: {error}"),
             };
         }
 
-        if readable_fds.contains(&timeout_manager.as_fd().as_raw_fd()) {
-            if timeout_manager.need_timeout()? {
-                match handle_events(handler, dispatcher, config, vec![Event::Tick], mainctrl, plugin) {
-                    Ok(None) => {}
-                    Ok(Some(main_action)) => return Ok(main_action),
-                    Err(error) => println!("Error on timeout: {error}"),
-                };
-            }
+        if readable_fds.contains(&timeout_manager.as_fd().as_raw_fd()) && timeout_manager.need_timeout()? {
+            match handle_events(handler, dispatcher, config, vec![Event::Tick], mainctrl, plugin) {
+                Ok(None) => {}
+                Ok(Some(main_action)) => return Ok(main_action),
+                Err(error) => println!("Error on timeout: {error}"),
+            };
         }
 
         for input_device in input_devices.values_mut() {
@@ -441,7 +428,7 @@ fn event_loop(
             }
 
             if let Some(main_action) =
-                handle_input_events(input_device, key_repeater, handler, dispatcher, &config, mainctrl, plugin)?
+                handle_input_events(input_device, key_repeater, handler, dispatcher, config, mainctrl, plugin)?
             {
                 return Ok(main_action);
             }
@@ -461,22 +448,26 @@ fn event_loop(
         }
 
         if let Some(ipc) = ipc {
-            match ipc.handle(&readable_fds, handler, dispatcher, config, mainctrl)? {
-                Some(action) => return Ok(action),
-                None => {} // No main action.
-            };
+            if let Some(action) = ipc.handle(&readable_fds, handler, dispatcher, config, mainctrl)? {
+                return Ok(action);
+            }
         }
 
         if let Some(device_watcher) = &device_watcher {
             if let Ok(events) = device_watcher.read_events() {
-                handle_device_changes(events, input_devices, &device_filter, &ignore_filter, mouse, &own_device);
+                handle_device_changes(events, input_devices, device_filter, ignore_filter, mouse, own_device);
             }
         }
 
         if let Some(config_watcher) = config_watcher.as_mut() {
             match config_watcher.handle(readable_fds) {
                 Ok(Some(action)) => return Ok(action),
-                _ => {}
+                Ok(None) => {}
+                Err(err) =>
+                {
+                    #[cfg(debug_assertions)]
+                    Err(err)?
+                }
             };
             continue 'event_loop;
         }
@@ -555,13 +546,13 @@ impl IpcState {
                         &line,
                         handler.current_mode(),
                         self.inject_enabled,
-                        &mut self.typist,
+                        config.enable_wheel,
                     ),
                     Err(reason) => (None, crate::ipc_server::Reply::Err(reason)),
                 };
                 let mut next_action = None;
                 if let Some(command) = command {
-                    match execute_ipc_command(command, config, handler, dispatcher, mainctrl) {
+                    match execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist) {
                         Ok(action) => next_action = action,
                         Err(err) => reply = crate::ipc_server::Reply::Err(format!("{err:#}")),
                     }
@@ -607,6 +598,7 @@ fn execute_ipc_command(
     handler: &mut EventHandler,
     dispatcher: &mut ActionDispatcher,
     mainctrl: &mut MainController,
+    typist: &mut Typist,
 ) -> anyhow::Result<Option<MainAction>> {
     match command {
         IpcCommand::SetMode(mode) => {
@@ -620,26 +612,19 @@ fn execute_ipc_command(
             phases,
         } => apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl),
         IpcCommand::Paste { text, paste, restore } => apply_paste(&text, &paste, restore, dispatcher, mainctrl),
-        IpcCommand::Sleep(duration) => dispatcher.on_action(crate::action::Action::Delay(duration), mainctrl),
-        IpcCommand::Wheel { horizontal, amount } => {
-            // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
-            // axis, and emitting an unregistered axis is silently dropped by
-            // the kernel. Fail loudly instead of replying `ok` for no effect.
-            anyhow::ensure!(config.enable_wheel, "wheel events are disabled (set `enable_wheel: true` to inject them)");
-            let code = if horizontal {
-                RelativeAxisCode::REL_HWHEEL.0
-            } else {
-                RelativeAxisCode::REL_WHEEL.0
-            };
-            dispatcher.on_action(crate::action::Action::RelativeEvent(RelativeEvent::new_with(code, amount)), mainctrl)
+        IpcCommand::Type {
+            layout,
+            variant,
+            method,
+            text,
+        } => {
+            let methods = MethodList::parse(method.unwrap_or_default());
+            let combos: Vec<Combo> = typist
+                .combos(layout.as_deref(), variant.as_deref(), &methods, &text)
+                .map_err(|errmsg| anyhow!(errmsg))?;
+            apply_send_key(InjectScope::Raw, &None, &combos, KeyPhases::Tap, handler, dispatcher, config, mainctrl)
         }
-        IpcCommand::MoveMouse { x, y } => dispatcher.on_action(
-            crate::action::Action::MouseMovementEventCollection(vec![
-                RelativeEvent::new_with(RelativeAxisCode::REL_X.0, x),
-                RelativeEvent::new_with(RelativeAxisCode::REL_Y.0, y),
-            ]),
-            mainctrl,
-        ),
+        IpcCommand::Action(action) => dispatcher.on_action(action, mainctrl),
     }
 }
 
@@ -656,16 +641,11 @@ fn apply_send_key(
     config: &Config,
     mainctrl: &mut MainController,
 ) -> anyhow::Result<Option<MainAction>> {
-    let (down, up) = match phases {
-        KeyPhases::Tap => (true, true),
-        KeyPhases::Down => (true, false),
-        KeyPhases::Up => (false, true),
-    };
     match scope {
         // Raw: no rule applies, emit straight through the output device.
         InjectScope::Raw => {
             for combo in combos {
-                for action in combo.to_actions(down, up) {
+                for action in combo.to_actions(phases) {
                     if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
                         return Ok(Some(main_action));
                     }
@@ -686,7 +666,7 @@ fn apply_send_key(
             });
             let mut events = Vec::new();
             for combo in combos {
-                events.extend(combo.to_events(device_info.clone(), down, up));
+                events.extend(combo.to_events(device_info.clone(), phases));
             }
             let actions = handler
                 .on_events(events, config, &mut mainctrl.wmclient, &mainctrl.timeout_manager)
@@ -715,7 +695,7 @@ fn apply_paste(
     // reading it back later would return the text we just wrote.
     let previous = restore.then(crate::clipboard::read).flatten();
     crate::clipboard::write(text).map_err(|err| anyhow!("failed to write clipboard: {err}"))?;
-    for action in paste.to_actions(true, true) {
+    for action in paste.to_actions(KeyPhases::Tap) {
         if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
             return Ok(Some(main_action));
         }
@@ -798,7 +778,7 @@ fn handle_device_changes(
     // A problem that could occur is an old device in `input_devices` which is stale.
     // So ignoring an event for that path would be incorrect. But `handle_input_events` removes
     // the devices reliably, before this function gets an event for a new devive on the same path.
-    let mut ignore: Vec<PathBuf> = input_devices.iter().map(|(path, _)| path).cloned().collect();
+    let mut ignore: Vec<PathBuf> = input_devices.keys().cloned().collect();
 
     input_devices.extend(events.into_iter().filter_map(|path| {
         if ignore.contains(&path) {

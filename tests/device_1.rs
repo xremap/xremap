@@ -10,7 +10,6 @@ mod common;
 #[test]
 pub fn test_output_device_from_other_xremap_process_is_grabbed() -> Result<()> {
     let devices_at_test_start = evdev::enumerate()
-        .into_iter()
         .map(|(path, _)| path.display().to_string())
         .collect::<Vec<_>>()
         .join(",");

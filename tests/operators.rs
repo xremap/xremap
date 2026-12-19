@@ -22,10 +22,10 @@ fn e2e_test_sim_operator_matches() -> Result<()> {
                 "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP7)])?;
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP8)])?;
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP8)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP8)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP8)])?;
 
     assert_events(
         ctrl.fetch()?,
@@ -49,8 +49,8 @@ fn e2e_test_sim_operator_cancels() -> Result<()> {
                 "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP7)])?;
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP7)])?;
 
     assert_events(
         ctrl.fetch()?,
@@ -74,13 +74,13 @@ fn e2e_test_sim_operator_times_out() -> Result<()> {
                 "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP7)])?;
 
     // the timeout is flacky, because it's not synchronized to when
     // the operator receives the first key press.
     thread::sleep(Duration::from_millis(50));
 
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP7)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP7)])?;
 
     assert_events(
         ctrl.fetch()?,
@@ -105,10 +105,10 @@ fn e2e_test_dbltap_operator_matches() -> Result<()> {
                 "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP9)])?;
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP9)])?;
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP9)])?;
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP9)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP9)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP9)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP9)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP9)])?;
 
     assert_events(
         ctrl.fetch()?,
@@ -132,8 +132,8 @@ fn e2e_test_dbltap_operator_times_out() -> Result<()> {
                 "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_KP9)])?;
-    ctrl.emit_events(&vec![key_release(Key::KEY_KP9)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_KP9)])?;
+    ctrl.emit_events(&[key_release(Key::KEY_KP9)])?;
 
     // the timeout is flacky, because it's not synchronized to when
     // the operator receives the first key press.

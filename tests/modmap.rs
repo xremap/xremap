@@ -14,7 +14,7 @@ mod common;
 pub fn e2e_modmap_no_op() -> anyhow::Result<()> {
     let mut ctrl = XremapController::new()?;
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_Q)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_Q)])?;
 
     assert_eq!(Some(1), final_event_state(Key::KEY_Q, ctrl.fetch_events()?));
 
@@ -35,13 +35,13 @@ fn e2e_modmap_multipurpose_key_alone() -> Result<()> {
 
     for _ in 0..10 {
         if fastrand::bool() {
-            ctrl.emit_events(&vec![key_press(Key::KEY_CAPSLOCK), key_release(Key::KEY_CAPSLOCK)])?;
+            ctrl.emit_events(&[key_press(Key::KEY_CAPSLOCK), key_release(Key::KEY_CAPSLOCK)])?;
         } else {
-            ctrl.emit_events(&vec![key_press(Key::KEY_CAPSLOCK)])?;
+            ctrl.emit_events(&[key_press(Key::KEY_CAPSLOCK)])?;
 
             thread::sleep(Duration::from_millis(fastrand::u64(0..5)));
 
-            ctrl.emit_events(&vec![key_release(Key::KEY_CAPSLOCK)])?;
+            ctrl.emit_events(&[key_release(Key::KEY_CAPSLOCK)])?;
         }
 
         assert_events(

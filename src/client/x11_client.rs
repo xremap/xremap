@@ -54,7 +54,7 @@ impl X11Client {
         }
     }
 
-    fn borrow<'a>(&'a mut self) -> Result<(&'a RustConnection, usize)> {
+    fn borrow(&mut self) -> Result<(&RustConnection, usize)> {
         self.connect();
 
         let conn = self
@@ -175,10 +175,10 @@ fn get_wm_class(client: &mut X11Client, window: Window) -> Option<String> {
         return None;
     }
 
-    if let Some(delimiter) = reply.value.iter().position(|byte| *byte == '\0' as u8) {
+    if let Some(delimiter) = reply.value.iter().position(|byte| *byte == b'\0') {
         if let Ok(prefix) = String::from_utf8(reply.value[..delimiter].to_vec()) {
             let name = reply.value[(delimiter + 1)..].to_vec();
-            if let Some(end) = name.iter().position(|byte| *byte == '\0' as u8).or(Some(name.len())) {
+            if let Some(end) = name.iter().position(|byte| *byte == b'\0').or(Some(name.len())) {
                 if end == name.len() - 1 || end == name.len() {
                     if let Ok(name) = String::from_utf8(name[..end].to_vec()) {
                         return Some(format!("{prefix}.{name}"));

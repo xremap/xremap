@@ -22,6 +22,12 @@ pub fn restore_later(text: String, delay: Duration) {
 
 /// Snapshot the clipboard text, up to 16 MiB; `None` when unreachable.
 pub fn read() -> Option<String> {
+    #[cfg(debug_assertions)]
+    if std::env::var("MOCK_CLIPBOARD").is_ok() {
+        println!("Reading clipboard data.");
+        return Some("fake-clipboard-data".into());
+    }
+
     if let Some(text) = arboard_read() {
         return Some(text);
     }
@@ -30,6 +36,12 @@ pub fn read() -> Option<String> {
 
 /// Put text on the clipboard. Tries arboard first, then the helpers.
 pub fn write(text: &str) -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    if std::env::var("MOCK_CLIPBOARD").is_ok() {
+        println!("Writing to clipboard: {text}");
+        return Ok(());
+    }
+
     match arboard_write(text) {
         Ok(()) => {
             // Some applications read the clipboard before the source claims

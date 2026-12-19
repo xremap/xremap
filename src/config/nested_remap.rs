@@ -38,7 +38,7 @@ impl ParseRemap {
             remap: self
                 .remap
                 .into_iter()
-                .map(|(combo, actions)| (combo.as_is(), ParseKeymapAction::finish(actions.into_vec(), EmitMode::Combo)))
+                .map(|(combo, actions)| (combo.into(), ParseKeymapAction::finish(actions.into_vec(), EmitMode::Combo)))
                 .collect(),
             timeout: self.timeout_millis.map(Duration::from_millis),
             timeout_actions: self

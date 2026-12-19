@@ -25,8 +25,8 @@ fn e2e_key_aliases() -> Result<()> {
                 "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_A)])?;
-    ctrl.emit_events(&vec![key_press(Key::KEY_L)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_A)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_L)])?;
 
     assert_events(
         ctrl.fetch()?,
@@ -57,9 +57,9 @@ fn e2e_key_aliases_are_case_insensitive() -> Result<()> {
                 "})?
         .build()?;
 
-    ctrl.emit_events(&vec![key_press(Key::KEY_A)])?;
-    ctrl.emit_events(&vec![key_press(Key::KEY_B)])?;
-    ctrl.emit_events(&vec![key_press(Key::KEY_C)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_A)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_B)])?;
+    ctrl.emit_events(&[key_press(Key::KEY_C)])?;
 
     assert_events(
         ctrl.fetch()?,

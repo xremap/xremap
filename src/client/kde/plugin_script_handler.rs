@@ -84,8 +84,8 @@ fn dbus_is_script_loaded(conn: &Connection) -> Result<bool> {
 fn run_script(conn: &Connection, script: &str) -> Result<()> {
     let temp_file_path = KwinScriptTempFile::new();
     std::fs::write(&temp_file_path.0, script)?;
-    let script_obj_id = dbus_load_script(&conn, &temp_file_path.0)?;
-    dbus_run_script(&conn, script_obj_id)?;
+    let script_obj_id = dbus_load_script(conn, &temp_file_path.0)?;
+    dbus_run_script(conn, script_obj_id)?;
     Ok(())
 }
 

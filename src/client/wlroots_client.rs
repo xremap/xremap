@@ -46,7 +46,7 @@ impl WlRootsClient {
         Ok(())
     }
 
-    fn borrow<'a>(&'a mut self) -> Result<(&'a mut EventQueue<State>, &'a mut State)> {
+    fn borrow(&mut self) -> Result<(&mut EventQueue<State>, &mut State)> {
         if self.queue.is_none() {
             self.connect()?;
         }
@@ -120,7 +120,7 @@ impl Client for WlRootsClient {
         self.sync_state_with_server()?;
 
         let mut windows = vec![];
-        for (id, _) in &self.state.toplevel_handles {
+        for id in self.state.toplevel_handles.keys() {
             let app_class = self
                 .state
                 .windows

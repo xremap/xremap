@@ -1,3 +1,4 @@
+use crate::common::stream_controller::StreamController;
 use crate::common::{
     get_random_device_name, get_virtual_device, key_press, key_release, try_fetch_events, wait_for_device,
     wait_for_grabbed, VirtualDeviceInfo,
@@ -5,7 +6,9 @@ use crate::common::{
 use anyhow::{bail, Result};
 use evdev::{Device, EventType, InputEvent, KeyCode as Key};
 use std::cell::Cell;
+use std::io::Write;
 use std::iter::repeat_with;
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -31,9 +34,11 @@ pub struct XremapBuilder {
     config_file: Option<String>,
     free_form: Vec<String>,
     env_vars: Vec<(String, String)>,
+    process_name: String,
     controller_logging: bool,
     ipc_path: Option<String>,
     ipc_inject: bool,
+    stdin: Option<String>,
 }
 
 impl XremapBuilder {
@@ -53,9 +58,11 @@ impl XremapBuilder {
             config_file: Some("tests/common/config-test.yml".to_string()),
             free_form: vec![],
             env_vars: vec![],
+            process_name: "xremap".into(),
             controller_logging: true,
             ipc_path: None,
             ipc_inject: false,
+            stdin: None,
         }
     }
 
@@ -174,6 +181,7 @@ pub struct XremapController {
     output_device: Option<Device>,
     device_filter: Option<String>,
     config_file: Option<String>,
+    process_name: String,
     controller_logging: bool,
     ipc_path: Option<String>,
 }
@@ -226,6 +234,10 @@ impl XremapController {
             builder.stdout(Stdio::piped()).stderr(Stdio::piped());
         }
 
+        if def.stdin.is_some() {
+            builder.stdin(Stdio::piped());
+        };
+
         let mut input_device: Option<VirtualDeviceInfo> = None;
 
         if def.watch_ {
@@ -270,7 +282,8 @@ impl XremapController {
             builder.env(name, value);
         }
 
-        let child = builder.spawn()?;
+        let mut child = builder.spawn()?;
+        let mut stdin = child.stdin.take();
 
         let mut ctrl = Self {
             child: Cell::new(Some(child)),
@@ -281,6 +294,7 @@ impl XremapController {
             output_device: None,
             device_filter,
             config_file,
+            process_name: def.process_name.clone(),
             controller_logging: def.controller_logging,
             ipc_path: def.ipc_path.clone(),
         };
@@ -302,19 +316,30 @@ impl XremapController {
             ctrl.open_output_device()?;
         }
 
+        if let Some(text) = &def.stdin {
+            let mut stdin = stdin.take().unwrap();
+            stdin.write_all(&text.to_string().into_bytes())?;
+            drop(stdin);
+        }
+
         Ok(ctrl)
     }
 
-    pub fn get_input_device_name<'a>(&'a mut self) -> &'a Option<String> {
+    pub fn get_input_device_name(&mut self) -> &Option<String> {
         &self.device_filter
     }
 
-    pub fn get_config_file<'a>(&'a mut self) -> &'a str {
-        &self.config_file.as_ref().unwrap()
+    pub fn get_config_file(&mut self) -> &str {
+        self.config_file.as_ref().unwrap()
     }
 
     pub fn get_ipc_path(&self) -> &str {
         self.ipc_path.as_ref().unwrap()
+    }
+
+    pub fn get_ipc_stream(&self) -> anyhow::Result<StreamController> {
+        let stream = UnixStream::connect(self.get_ipc_path())?;
+        StreamController::new(stream)
     }
 
     pub fn log(&self, str: &str) {
@@ -390,21 +415,29 @@ impl XremapController {
 
     /// Run ipc command by running xremap-cli subcommand.
     pub fn ipc_client(&self, cmds: Vec<&str>) -> anyhow::Result<String> {
-        self.ipc_client_with(cmds, true)
+        let stdio = self.ipc_client_with(cmds, None)?;
+        assert_eq!(stdio.stderr, "");
+        Ok(stdio.stdout)
     }
 
     /// Run an ipc command that is expected to fail, returning its `err` reply.
     pub fn ipc_client_failure(&self, cmds: Vec<&str>) -> anyhow::Result<String> {
-        self.ipc_client_with(cmds, false)
+        let stdio = self.ipc_client_with(cmds, None)?;
+        // A failing subcommand prints the `err` reply on stdout and exits
+        // non-zero; the client also reports the failure on stderr.
+        assert!(stdio.stdout.starts_with("err "), "stdout should start with 'err': {:?}", stdio);
+        Ok(stdio.stdout)
     }
 
-    fn ipc_client_with(&self, cmds: Vec<&str>, expect_success: bool) -> anyhow::Result<String> {
+    pub fn ipc_client_with(&self, cmds: Vec<&str>, stdin_text: Option<String>) -> anyhow::Result<Output> {
         let mut builder = XremapController::builder();
 
         builder.config_file = None;
         builder.free_form = cmds.into_iter().map(|cmd| cmd.into()).collect();
+        builder.process_name = "ipc-client".into();
         builder.controller_logging = false;
         builder.allow_stdio_errors_ = true;
+        builder.stdin = stdin_text;
 
         let ctrl = builder
             .env_var("XREMAP_SOCKET", self.get_ipc_path())
@@ -412,15 +445,7 @@ impl XremapController {
             .not_open_for_fetch()
             .build()?;
 
-        let stdio = ctrl.wait_for_output()?;
-        if expect_success {
-            assert_eq!(stdio.stderr, "");
-        } else {
-            // A failing subcommand prints the `err` reply on stdout and exits
-            // non-zero; the client also reports the failure on stderr.
-            assert!(stdio.stdout.starts_with("err "), "{:?}", stdio.stdout);
-        }
-        Ok(stdio.stdout)
+        ctrl.wait_for_output()
     }
 
     pub fn emit_events(&mut self, events: &[InputEvent]) -> anyhow::Result<()> {
@@ -495,11 +520,11 @@ impl XremapController {
 
     pub fn fetch(&mut self) -> anyhow::Result<Vec<InputEvent>> {
         // Sync key
-        self.emit_events(&vec![key_press(Key::KEY_MOVE)])?;
-        self.emit_events(&vec![key_release(Key::KEY_MOVE)])?;
+        self.emit_events(&[key_press(Key::KEY_MOVE)])?;
+        self.emit_events(&[key_release(Key::KEY_MOVE)])?;
 
         // Fetch until sync key.
-        Ok(self.fetch_until_key(Key::KEY_MOVE)?)
+        self.fetch_until_key(Key::KEY_MOVE)
     }
 
     pub fn kill_for_output(&self) -> anyhow::Result<Output> {
@@ -519,17 +544,17 @@ impl XremapController {
 
     /// Expects xremap to stop by itself.
     fn wait_for_output_inner(&self, mut child: Child) -> anyhow::Result<Output> {
-        self.log("Waiting for xremap to exit");
+        println!("Waiting for {} to exit", self.process_name);
 
         let is_stopped = until(
             || child.try_wait().is_ok_and(|val| !val.is_none()),
             Duration::from_secs(1),
-            "Timed out waiting for xremap exit",
+            format!("Timed out waiting for {} exit", self.process_name),
         );
 
         if is_stopped.is_err() {
             child.kill()?;
-            self.log("Xremap killed");
+            println!("{} killed", self.process_name);
         };
 
         let res = child.wait_with_output()?;
@@ -545,11 +570,12 @@ impl XremapController {
             assert_eq!("", stderr);
         } else {
             // To make debugging easier always print output.
-            self.log(&format!("{SEPARATOR}"));
-            self.log(&format!("stdout:\n{stdout}"));
-            self.log(&format!("{SEPARATOR}"));
-            self.log(&format!("stderr:\n{stderr}"));
-            self.log(&format!("{SEPARATOR}"));
+            println!("{} stdout/stderr:", self.process_name);
+            println!("{SEPARATOR}");
+            println!("stdout:\n{stdout}");
+            println!("{SEPARATOR}");
+            println!("stderr:\n{stderr}");
+            println!("{SEPARATOR}");
         }
 
         if !self.allow_stdio_errors {

@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod inputevent_formatter;
+pub mod stream_controller;
 pub mod xremap_controller;
 
 use crate::common::inputevent_formatter::get_pretty_events;
@@ -88,7 +89,7 @@ pub fn wait_for_device(name: &str) -> anyhow::Result<(PathBuf, Device)> {
     until_result(
         || Ok(evdev::enumerate().find(|(_, device)| name == device.name().unwrap_or_default())),
         Duration::from_secs(1),
-        &format!("Timed out waiting for device: {name}"),
+        format!("Timed out waiting for device: {name}"),
     )
 }
 
@@ -96,7 +97,7 @@ pub fn wait_for_device(name: &str) -> anyhow::Result<(PathBuf, Device)> {
 pub fn wait_for_grabbed(path: &PathBuf) -> anyhow::Result<()> {
     until(
         || {
-            let mut probe_device = Device::open(&path).unwrap();
+            let mut probe_device = Device::open(path).unwrap();
 
             if probe_device.grab().is_err() {
                 true
@@ -106,7 +107,7 @@ pub fn wait_for_grabbed(path: &PathBuf) -> anyhow::Result<()> {
             }
         },
         Duration::from_secs(1),
-        &format!("Timed out waiting for device to be grabbed: {path:?}"),
+        format!("Timed out waiting for device to be grabbed: {path:?}"),
     )
 }
 
