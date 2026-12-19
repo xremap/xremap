@@ -31,6 +31,7 @@ pub struct XremapBuilder {
     config_file: Option<String>,
     free_form: Vec<String>,
     env_vars: Vec<(String, String)>,
+    process_name: String,
     controller_logging: bool,
     ipc_path: Option<String>,
     ipc_inject: bool,
@@ -53,6 +54,7 @@ impl XremapBuilder {
             config_file: Some("tests/common/config-test.yml".to_string()),
             free_form: vec![],
             env_vars: vec![],
+            process_name: "xremap".into(),
             controller_logging: true,
             ipc_path: None,
             ipc_inject: false,
@@ -174,6 +176,7 @@ pub struct XremapController {
     output_device: Option<Device>,
     device_filter: Option<String>,
     config_file: Option<String>,
+    process_name: String,
     controller_logging: bool,
     ipc_path: Option<String>,
 }
@@ -281,6 +284,7 @@ impl XremapController {
             output_device: None,
             device_filter,
             config_file,
+            process_name: def.process_name.clone(),
             controller_logging: def.controller_logging,
             ipc_path: def.ipc_path.clone(),
         };
@@ -403,6 +407,7 @@ impl XremapController {
 
         builder.config_file = None;
         builder.free_form = cmds.into_iter().map(|cmd| cmd.into()).collect();
+        builder.process_name = "ipc-client".into();
         builder.controller_logging = false;
         builder.allow_stdio_errors_ = true;
 
@@ -418,7 +423,7 @@ impl XremapController {
         } else {
             // A failing subcommand prints the `err` reply on stdout and exits
             // non-zero; the client also reports the failure on stderr.
-            assert!(stdio.stdout.starts_with("err "), "{:?}", stdio.stdout);
+            assert!(stdio.stdout.starts_with("err "), "stdout should start with 'err': {:?}", stdio);
         }
         Ok(stdio.stdout)
     }
@@ -519,17 +524,17 @@ impl XremapController {
 
     /// Expects xremap to stop by itself.
     fn wait_for_output_inner(&self, mut child: Child) -> anyhow::Result<Output> {
-        self.log("Waiting for xremap to exit");
+        println!("Waiting for {} to exit", self.process_name);
 
         let is_stopped = until(
             || child.try_wait().is_ok_and(|val| !val.is_none()),
             Duration::from_secs(1),
-            "Timed out waiting for xremap exit",
+            format!("Timed out waiting for {} exit", self.process_name),
         );
 
         if is_stopped.is_err() {
             child.kill()?;
-            self.log("Xremap killed");
+            println!("{} killed", self.process_name);
         };
 
         let res = child.wait_with_output()?;
@@ -545,11 +550,12 @@ impl XremapController {
             assert_eq!("", stderr);
         } else {
             // To make debugging easier always print output.
-            self.log(&format!("{SEPARATOR}"));
-            self.log(&format!("stdout:\n{stdout}"));
-            self.log(&format!("{SEPARATOR}"));
-            self.log(&format!("stderr:\n{stderr}"));
-            self.log(&format!("{SEPARATOR}"));
+            println!("{} stdout/stderr:", self.process_name);
+            println!("{SEPARATOR}");
+            println!("stdout:\n{stdout}");
+            println!("{SEPARATOR}");
+            println!("stderr:\n{stderr}");
+            println!("{SEPARATOR}");
         }
 
         if !self.allow_stdio_errors {
