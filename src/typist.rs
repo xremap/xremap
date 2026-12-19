@@ -29,12 +29,6 @@ pub struct Typist {
     variant: String,
 }
 
-impl Default for Typist {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Typist {
     pub fn new() -> Self {
         let layout = std::env::var("XKB_DEFAULT_LAYOUT")

@@ -9,15 +9,10 @@ use xkbcommon::xkb::ffi::*;
 
 /// Compose constants (the crate exposes flags only through its safe
 /// wrapper; the FFI types are plain `u32`).
-mod compose_status {
-    pub const XKB_COMPOSE_COMPILE_NO_FLAGS: u32 = 0;
-    pub const XKB_COMPOSE_STATE_NO_FLAGS: u32 = 0;
-    pub const XKB_COMPOSE_COMPOSING: u32 = 1;
-    pub const XKB_COMPOSE_COMPOSED: u32 = 2;
-}
-use compose_status::{
-    XKB_COMPOSE_COMPILE_NO_FLAGS, XKB_COMPOSE_COMPOSED, XKB_COMPOSE_COMPOSING, XKB_COMPOSE_STATE_NO_FLAGS,
-};
+const XKB_COMPOSE_COMPILE_NO_FLAGS: u32 = 0;
+const XKB_COMPOSE_STATE_NO_FLAGS: u32 = 0;
+const XKB_COMPOSE_COMPOSING: u32 = 1;
+const XKB_COMPOSE_COMPOSED: u32 = 2;
 
 #[derive(PartialEq)]
 enum ComposeStep {
