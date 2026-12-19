@@ -11,6 +11,7 @@
 //! xkeyboard-config data), `type` reports an error instead of silently typing
 //! the wrong characters.
 
+use crate::client_mode::{MethodList, TypingMethod};
 use crate::ipc_server::Combo;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;
@@ -47,57 +48,6 @@ pub const AVAILABLE: bool = true;
 pub fn typist_available() -> bool {
     Keymap::compile("us", "").is_some()
 }
-
-/// One way a character can be typed, tried in the user's priority order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TypingMethod {
-    /// A key of the layout itself (with Shift/AltGr when needed).
-    Keys,
-    /// A dead-key / Compose sequence of the layout.
-    Compose,
-    /// The `Ctrl+Shift+U` Unicode input sequence.
-    Unicode,
-}
-
-impl TypingMethod {
-    pub fn parse(word: &str) -> Option<TypingMethod> {
-        match word {
-            "keys" => Some(TypingMethod::Keys),
-            "compose" => Some(TypingMethod::Compose),
-            "unicode" => Some(TypingMethod::Unicode),
-            _ => None,
-        }
-    }
-}
-
-/// The user's priority order; `keys,compose,unicode` is the default.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MethodList(pub Vec<TypingMethod>);
-
-impl MethodList {
-    /// Parse a comma-separated `--method` value; empty means the default.
-    pub fn parse(words: &[String]) -> Result<MethodList, String> {
-        if words.is_empty() {
-            return Ok(Self::default());
-        }
-        let mut methods = Vec::with_capacity(words.len());
-        for word in words {
-            let method = TypingMethod::parse(word)
-                .ok_or_else(|| format!("unknown method '{word}' (expected keys, compose or unicode)"))?;
-            if !methods.contains(&method) {
-                methods.push(method);
-            }
-        }
-        Ok(MethodList(methods))
-    }
-}
-
-impl Default for MethodList {
-    fn default() -> Self {
-        MethodList(vec![TypingMethod::Keys, TypingMethod::Compose, TypingMethod::Unicode])
-    }
-}
-
 /// One (keysym, character, combo) combination the layout offers.
 struct Candidate {
     keysym: u32,

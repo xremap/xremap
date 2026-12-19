@@ -11,14 +11,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::action::Action;
-use crate::client_mode::ClientCommand;
+use crate::client_mode::{ClientCommand, MethodList};
 use crate::config::key::parse_key;
 use crate::config::key_aliases::pre_load_key_aliases;
 use crate::config::key_combo::parse_modifier_alias;
 use crate::config::ConfigFiletype;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, KeyValue};
-use crate::typist::{MethodList, Typist};
+use crate::typist::Typist;
 use evdev::KeyCode as Key;
 use std::rc::Rc;
 
