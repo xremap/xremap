@@ -208,8 +208,6 @@ pub enum IpcCommand {
         /// Restore the previous clipboard contents afterwards.
         restore: bool,
     },
-    /// Pause command processing; maps to the existing Action::Delay.
-    Sleep(std::time::Duration),
     /// Scroll by `amount` lines (REL_WHEEL) or columns (REL_HWHEEL).
     Wheel {
         horizontal: bool,
@@ -324,7 +322,7 @@ pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (
             if !(1..=MAX_SLEEP_MS).contains(&milliseconds) {
                 return (None, Reply::Err(format!("sleep takes 1..={MAX_SLEEP_MS} milliseconds")));
             }
-            (Some(IpcCommand::Sleep(Duration::from_millis(milliseconds))), Reply::Ok)
+            (Some(IpcCommand::Action(Action::Delay(Duration::from_millis(milliseconds)))), Reply::Ok)
         }
         ClientCommand::Click { buttons } => {
             if !inject_enabled {
