@@ -76,22 +76,7 @@ impl Keymap {
                 return None;
             }
 
-            let mut masks = Masks::default();
-            for (name, slot) in [
-                ("Shift", &mut masks.shift),
-                ("Mod5", &mut masks.altgr),
-                ("Control", &mut masks.ctrl),
-                ("Mod1", &mut masks.alt),
-            ] {
-                if let Ok(name) = CString::new(name) {
-                    let index = xkb_keymap_mod_get_index(keymap, name.as_ptr());
-                    if index != u32::MAX {
-                        *slot = 1 << index;
-                    }
-                }
-            }
-
-            let candidates = candidates(keymap, state, masks);
+            let candidates = candidates(keymap, state);
             let mut chars: HashMap<char, Combo> = HashMap::new();
             for candidate in &candidates {
                 if let Some(ch) = candidate.ch {
@@ -114,7 +99,22 @@ impl Keymap {
 /// recording the keysym and the character each combination produces.
 /// Characters that need Ctrl or Alt are skipped: they are usually control
 /// sequences, not text.
-unsafe fn candidates(keymap: *mut xkb_keymap, state: *mut xkb_state, masks: Masks) -> Vec<Candidate> {
+unsafe fn candidates(keymap: *mut xkb_keymap, state: *mut xkb_state) -> Vec<Candidate> {
+    let mut masks = Masks::default();
+    for (name, slot) in [
+        ("Shift", &mut masks.shift),
+        ("Mod5", &mut masks.altgr),
+        ("Control", &mut masks.ctrl),
+        ("Mod1", &mut masks.alt),
+    ] {
+        if let Ok(name) = CString::new(name) {
+            let index = xkb_keymap_mod_get_index(keymap, name.as_ptr());
+            if index != u32::MAX {
+                *slot = 1 << index;
+            }
+        }
+    }
+
     // Only modifiers we can actually press are considered.
     let combinations: [(&[Key], u32); 4] = [
         (&[], 0),
