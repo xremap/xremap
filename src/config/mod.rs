@@ -58,10 +58,6 @@ impl Config {
     pub fn new(config: ParseConfig) -> Result<Config, Box<dyn error::Error>> {
         validate_config_file(&config)?;
         let bypass = ConfigBool(config.bypass.unwrap_or(false));
-        let emulate_key_repeat = match config.emulate_key_repeat {
-            Some(emulate_key_repeat) => emulate_key_repeat.finish()?,
-            None => None,
-        };
 
         Ok(Self {
             experimental_map: config.experimental_map,
@@ -76,7 +72,7 @@ impl Config {
             enable_wheel: config.enable_wheel.unwrap_or(true),
             bypass,
             ipc: config.ipc.and_then(|ipc| ipc.finish()),
-            emulate_key_repeat,
+            emulate_key_repeat: config.emulate_key_repeat.and_then(|x| x.finish()).transpose()?,
         })
     }
 
@@ -194,10 +190,10 @@ pub struct KeyRepeatOptions {
 }
 
 impl ParseEmulateKeyRepeat {
-    pub fn finish(self) -> Result<Option<KeyRepeatOptions>, Box<dyn error::Error>> {
+    pub fn finish(self) -> Option<Result<KeyRepeatOptions, Box<dyn error::Error>>> {
         let (delay_ms, interval_ms) = match self {
             // `emulate_key_repeat: false` explicitly disables it.
-            ParseEmulateKeyRepeat::Bool(false) => return Ok(None),
+            ParseEmulateKeyRepeat::Bool(false) => return None,
             ParseEmulateKeyRepeat::Bool(true) => (None, None),
             ParseEmulateKeyRepeat::Options(options) => (options.delay_ms, options.interval_ms),
         };
@@ -205,10 +201,10 @@ impl ParseEmulateKeyRepeat {
         let interval_ms = interval_ms.unwrap_or(DEFAULT_KEY_REPEAT_INTERVAL_MS);
 
         if delay_ms == 0 || interval_ms == 0 {
-            return Err("emulate_key_repeat: delay_ms and interval_ms must be greater than 0".into());
+            return Some(Err("emulate_key_repeat: delay_ms and interval_ms must be greater than 0".into()));
         }
 
-        Ok(Some(KeyRepeatOptions {
+        Some(Ok(KeyRepeatOptions {
             delay: Duration::from_millis(delay_ms),
             interval: Duration::from_millis(interval_ms),
         }))
