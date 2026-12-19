@@ -51,3 +51,7 @@ mod typist;
 #[path = "typist_unavailable.rs"]
 mod typist;
 mod util;
+#[cfg(feature = "ipc-type")]
+mod xkbcommon;
+#[cfg(feature = "ipc-type")]
+mod xkbcommon_compose;
