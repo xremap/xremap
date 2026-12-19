@@ -1,3 +1,4 @@
+use crate::action::Action;
 use crate::action_dispatcher::ActionDispatcher;
 use crate::client::{print_open_windows, print_supported_desktops};
 use crate::config::{load_configs, Config};
@@ -608,7 +609,7 @@ fn execute_ipc_command(
             phases,
         } => apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl),
         IpcCommand::Paste { text, paste, restore } => apply_paste(&text, &paste, restore, dispatcher, mainctrl),
-        IpcCommand::Sleep(duration) => dispatcher.on_action(crate::action::Action::Delay(duration), mainctrl),
+        IpcCommand::Sleep(duration) => dispatcher.on_action(Action::Delay(duration), mainctrl),
         IpcCommand::Wheel { horizontal, amount } => {
             // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
             // axis, and emitting an unregistered axis is silently dropped by
@@ -619,15 +620,9 @@ fn execute_ipc_command(
             } else {
                 RelativeAxisCode::REL_WHEEL.0
             };
-            dispatcher.on_action(crate::action::Action::RelativeEvent(RelativeEvent::new_with(code, amount)), mainctrl)
+            dispatcher.on_action(Action::RelativeEvent(RelativeEvent::new_with(code, amount)), mainctrl)
         }
-        IpcCommand::MoveMouse { x, y } => dispatcher.on_action(
-            crate::action::Action::MouseMovementEventCollection(vec![
-                RelativeEvent::new_with(RelativeAxisCode::REL_X.0, x),
-                RelativeEvent::new_with(RelativeAxisCode::REL_Y.0, y),
-            ]),
-            mainctrl,
-        ),
+        IpcCommand::Action(action) => dispatcher.on_action(action, mainctrl),
     }
 }
 

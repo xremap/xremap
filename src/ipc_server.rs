@@ -17,9 +17,9 @@ use crate::config::key_aliases::pre_load_key_aliases;
 use crate::config::key_combo::parse_modifier_alias;
 use crate::config::ConfigFiletype;
 use crate::device::InputDeviceInfo;
-use crate::event::{Event, KeyEvent, KeyValue};
+use crate::event::{Event, KeyEvent, KeyValue, RelativeEvent};
 use crate::typist::Typist;
-use evdev::KeyCode as Key;
+use evdev::{KeyCode as Key, RelativeAxisCode};
 use std::rc::Rc;
 
 // ── Protocol ────────────────────────────────────────────────────────────────
@@ -192,7 +192,7 @@ pub enum KeyPhases {
 
 /// Commands that must be applied by the main loop (they touch
 /// EventHandler / ActionDispatcher / MainAction, which the IPC server must not own).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub enum IpcCommand {
     SetMode(String),
     SendKey {
@@ -216,11 +216,7 @@ pub enum IpcCommand {
         horizontal: bool,
         amount: i32,
     },
-    /// Move the pointer by x/y units, sent as one REL_X/REL_Y batch.
-    MoveMouse {
-        x: i32,
-        y: i32,
-    },
+    Action(Action),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -367,7 +363,13 @@ pub fn handle_command(
             if !inject_enabled {
                 return injection_disabled();
             }
-            (Some(IpcCommand::MoveMouse { x, y }), Reply::Ok)
+            (
+                Some(IpcCommand::Action(Action::MouseMovementEventCollection(vec![
+                    RelativeEvent::new_with(RelativeAxisCode::REL_X.0, x),
+                    RelativeEvent::new_with(RelativeAxisCode::REL_Y.0, y),
+                ]))),
+                Reply::Ok,
+            )
         }
         ClientCommand::Paste {
             text,
