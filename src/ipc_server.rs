@@ -144,8 +144,8 @@ impl Combo {
 
     /// Modifier presses, key press/release, modifier releases in reverse order.
     /// `down`/`up` select which halves are produced (keydown/keyup commands).
-    pub fn to_actions(&self, down: bool, up: bool) -> Vec<Action> {
-        self.to_event_pairs(down, up)
+    pub fn to_actions(&self, phases: KeyPhases) -> Vec<Action> {
+        self.to_event_pairs(phases)
             .into_iter()
             .map(|(key, value)| Action::KeyEvent(KeyEvent::new(key, value)))
             .collect()
@@ -153,22 +153,22 @@ impl Combo {
 
     /// Same sequence as `to_actions`, but as pipeline events for scopes that
     /// go through EventHandler. `device` is the synthetic IPC device identity.
-    pub fn to_events(&self, device: Rc<InputDeviceInfo>, down: bool, up: bool) -> Vec<Event> {
-        self.to_event_pairs(down, up)
+    pub fn to_events(&self, device: Rc<InputDeviceInfo>, phases: KeyPhases) -> Vec<Event> {
+        self.to_event_pairs(phases)
             .into_iter()
             .map(|(key, value)| Event::KeyEvent(device.clone(), KeyEvent::new(key, value)))
             .collect()
     }
 
-    fn to_event_pairs(&self, down: bool, up: bool) -> Vec<(Key, KeyValue)> {
+    fn to_event_pairs(&self, phases: KeyPhases) -> Vec<(Key, KeyValue)> {
         let mut pairs = Vec::with_capacity(self.modifiers.len() * 2 + 2);
-        if down {
+        if phases == KeyPhases::Tap || phases == KeyPhases::Down {
             for modifier in &self.modifiers {
                 pairs.push((*modifier, KeyValue::Press));
             }
             pairs.push((self.key, KeyValue::Press));
         }
-        if up {
+        if phases == KeyPhases::Tap || phases == KeyPhases::Up {
             pairs.push((self.key, KeyValue::Release));
             for modifier in self.modifiers.iter().rev() {
                 pairs.push((*modifier, KeyValue::Release));

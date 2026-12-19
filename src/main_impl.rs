@@ -639,16 +639,11 @@ fn apply_send_key(
     config: &Config,
     mainctrl: &mut MainController,
 ) -> anyhow::Result<Option<MainAction>> {
-    let (down, up) = match phases {
-        KeyPhases::Tap => (true, true),
-        KeyPhases::Down => (true, false),
-        KeyPhases::Up => (false, true),
-    };
     match scope {
         // Raw: no rule applies, emit straight through the output device.
         InjectScope::Raw => {
             for combo in combos {
-                for action in combo.to_actions(down, up) {
+                for action in combo.to_actions(phases) {
                     if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
                         return Ok(Some(main_action));
                     }
@@ -669,7 +664,7 @@ fn apply_send_key(
             });
             let mut events = Vec::new();
             for combo in combos {
-                events.extend(combo.to_events(device_info.clone(), down, up));
+                events.extend(combo.to_events(device_info.clone(), phases));
             }
             let actions = handler
                 .on_events(events, config, &mut mainctrl.wmclient, &mainctrl.timeout_manager)
@@ -698,7 +693,7 @@ fn apply_paste(
     // reading it back later would return the text we just wrote.
     let previous = restore.then(crate::clipboard::read).flatten();
     crate::clipboard::write(text).map_err(|err| anyhow!("failed to write clipboard: {err}"))?;
-    for action in paste.to_actions(true, true) {
+    for action in paste.to_actions(KeyPhases::Tap) {
         if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
             return Ok(Some(main_action));
         }
