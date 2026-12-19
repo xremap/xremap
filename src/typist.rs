@@ -631,7 +631,7 @@ pub mod tests {
     #[test]
     fn method_list_parses_and_deduplicates() {
         assert_eq!(
-            MethodList::parse(vec![]).unwrap(),
+            MethodList::parse(vec![]),
             MethodList(vec![TypingMethod::Keys, TypingMethod::Compose, TypingMethod::Unicode])
         );
     }

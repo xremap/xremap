@@ -1,6 +1,7 @@
 use crate::action::Action;
 use crate::action_dispatcher::ActionDispatcher;
 use crate::client::{print_open_windows, print_supported_desktops};
+use crate::client_mode::MethodList;
 use crate::config::{load_configs, Config};
 use crate::device::{
     choose_device_name, open_device, output_device, print_device_details, print_device_list, select_input_devices,
@@ -8,13 +9,14 @@ use crate::device::{
 };
 use crate::event::{Event, RelativeEvent};
 use crate::event_handler::EventHandler;
-use crate::ipc_server::{InjectScope, IpcCommand, IpcServer, KeyPhases};
+use crate::ipc_server::{Combo, InjectScope, IpcCommand, IpcServer, KeyPhases};
 use crate::key_repeater::KeyRepeater;
 use crate::main_controller::MainController;
 use crate::platform::{device_is_gone, ConfigWatcher, DeviceWatcher};
 use crate::plugin::{apply_plugin, Plugin};
 use crate::throttle_emit::ThrottleEmit;
 use crate::timeout_manager::TimeoutManager;
+use crate::typist::Typist;
 use anyhow::{anyhow, bail, Context};
 use clap::{CommandFactory, Parser, ValueEnum};
 use clap_complete::Shell;
@@ -540,17 +542,12 @@ impl IpcState {
                     Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
                 }
                 let (command, mut reply) = match line {
-                    Ok(line) => crate::ipc_server::handle_command(
-                        &line,
-                        handler.current_mode(),
-                        self.inject_enabled,
-                        &mut self.typist,
-                    ),
+                    Ok(line) => crate::ipc_server::handle_command(&line, handler.current_mode(), self.inject_enabled),
                     Err(reason) => (None, crate::ipc_server::Reply::Err(reason)),
                 };
                 let mut next_action = None;
                 if let Some(command) = command {
-                    match execute_ipc_command(command, config, handler, dispatcher, mainctrl) {
+                    match execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist) {
                         Ok(action) => next_action = action,
                         Err(err) => reply = crate::ipc_server::Reply::Err(format!("{err:#}")),
                     }
@@ -596,6 +593,7 @@ fn execute_ipc_command(
     handler: &mut EventHandler,
     dispatcher: &mut ActionDispatcher,
     mainctrl: &mut MainController,
+    typist: &mut Typist,
 ) -> anyhow::Result<Option<MainAction>> {
     match command {
         IpcCommand::SetMode(mode) => {
@@ -621,6 +619,18 @@ fn execute_ipc_command(
                 RelativeAxisCode::REL_WHEEL.0
             };
             dispatcher.on_action(Action::RelativeEvent(RelativeEvent::new_with(code, amount)), mainctrl)
+        }
+        IpcCommand::Type {
+            layout,
+            variant,
+            method,
+            text,
+        } => {
+            let methods = MethodList::parse(method.unwrap_or_default());
+            let combos: Vec<Combo> = typist
+                .combos(layout.as_deref(), variant.as_deref(), &methods, &text)
+                .map_err(|errmsg| anyhow!(errmsg))?;
+            apply_send_key(InjectScope::Raw, &None, &combos, KeyPhases::Tap, handler, dispatcher, config, mainctrl)
         }
         IpcCommand::Action(action) => dispatcher.on_action(action, mainctrl),
     }

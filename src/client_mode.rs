@@ -151,9 +151,9 @@ pub struct MethodList(pub Vec<TypingMethod>);
 
 impl MethodList {
     /// Parse a comma-separated `--method` value; empty means the default.
-    pub fn parse(words: Vec<TypingMethod>) -> Result<MethodList, String> {
+    pub fn parse(words: Vec<TypingMethod>) -> MethodList {
         if words.is_empty() {
-            return Ok(Self::default());
+            return Self::default();
         }
         let mut methods = Vec::with_capacity(words.len());
         for method in words {
@@ -161,7 +161,7 @@ impl MethodList {
                 methods.push(method);
             }
         }
-        Ok(MethodList(methods))
+        MethodList(methods)
     }
 }
 

@@ -11,14 +11,13 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::action::Action;
-use crate::client_mode::{ClientCommand, MethodList, TypingMethod};
+use crate::client_mode::{ClientCommand, TypingMethod};
 use crate::config::key::parse_key;
 use crate::config::key_aliases::pre_load_key_aliases;
 use crate::config::key_combo::parse_modifier_alias;
 use crate::config::ConfigFiletype;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, KeyValue, RelativeEvent};
-use crate::typist::Typist;
 use evdev::{KeyCode as Key, RelativeAxisCode};
 use std::rc::Rc;
 
@@ -216,6 +215,12 @@ pub enum IpcCommand {
         horizontal: bool,
         amount: i32,
     },
+    Type {
+        text: String,
+        layout: Option<String>,
+        variant: Option<String>,
+        method: Option<Vec<TypingMethod>>,
+    },
     Action(Action),
 }
 
@@ -271,12 +276,7 @@ fn injection_disabled() -> (Option<IpcCommand>, Reply) {
 
 /// Pure command handling, testable without a socket.
 /// Returns the command to apply in the main loop (if any) and the reply.
-pub fn handle_command(
-    line: &str,
-    current_mode: &str,
-    inject_enabled: bool,
-    typist: &mut Typist,
-) -> (Option<IpcCommand>, Reply) {
+pub fn handle_command(line: &str, current_mode: &str, inject_enabled: bool) -> (Option<IpcCommand>, Reply) {
     let request: ClientCommand = match serde_json::from_str(line) {
         Ok(request) => request,
         Err(err) => return (None, Reply::Err(describe_parse_error(err))),
@@ -406,7 +406,7 @@ pub fn handle_command(
             if !inject_enabled {
                 return injection_disabled();
             }
-            match parse_type_request(text, layout, variant, method, typist) {
+            match parse_type_request(text, layout, variant, method) {
                 Ok(command) => (Some(command), Reply::Ok),
                 Err(reason) => (None, Reply::Err(reason)),
             }
@@ -475,7 +475,6 @@ fn parse_type_request(
     layout: Option<String>,
     variant: Option<String>,
     method: Option<Vec<TypingMethod>>,
-    typist: &mut Typist,
 ) -> Result<IpcCommand, String> {
     if !crate::typist::AVAILABLE {
         return Err("type support is not compiled in (build with `--features ipc-type`)".to_string());
@@ -487,21 +486,11 @@ fn parse_type_request(
     if text.chars().count() > MAX_TYPE_CHARS {
         return Err(format!("text too long (max {MAX_TYPE_CHARS} characters)"));
     }
-    let methods = MethodList::parse(method.unwrap_or_default())?;
-    let combos: Vec<Combo> = typist
-        .combos(layout.as_deref(), variant.as_deref(), &methods, &text)
-        .map_err(|err| err.to_string())?
-        .into_iter()
-        .map(|combo| Combo {
-            modifiers: combo.modifiers,
-            key: combo.key,
-        })
-        .collect();
-    Ok(IpcCommand::SendKey {
-        scope: InjectScope::Raw,
-        device: None,
-        combos,
-        phases: KeyPhases::Tap,
+    Ok(IpcCommand::Type {
+        layout,
+        variant,
+        method,
+        text,
     })
 }
 
