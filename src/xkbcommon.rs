@@ -38,21 +38,10 @@ struct Masks {
 }
 
 pub struct Keymap {
-    keymap: *mut xkb_keymap,
-    state: *mut xkb_state,
     /// Characters produced by a single key press.
     pub chars: HashMap<char, Combo>,
     /// Characters that need a dead-key sequence (`´` then `e` for `é`).
     pub sequences: HashMap<char, Vec<Combo>>,
-}
-
-impl Drop for Keymap {
-    fn drop(&mut self) {
-        unsafe {
-            xkb_state_unref(self.state);
-            xkb_keymap_unref(self.keymap);
-        }
-    }
 }
 
 impl Keymap {
@@ -112,13 +101,11 @@ impl Keymap {
                 }
             }
             let sequences = build_sequences(context, &candidates);
+
+            xkb_state_unref(state);
+            xkb_keymap_unref(keymap);
             xkb_context_unref(context);
-            Some(Keymap {
-                keymap,
-                state,
-                chars,
-                sequences,
-            })
+            Some(Keymap { chars, sequences })
         }
     }
 }
