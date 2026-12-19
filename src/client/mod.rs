@@ -184,7 +184,9 @@ impl WMClient {
     }
 }
 
-fn supported_clients(_log_window_changes: bool) -> Vec<(Desktop, &'static str, Box<dyn Fn() -> Box<dyn Client>>)> {
+type ClintThunk = Box<dyn Fn() -> Box<dyn Client>>;
+
+fn supported_clients(_log_window_changes: bool) -> Vec<(Desktop, &'static str, ClintThunk)> {
     // X11 is last. Because it's generic, and one of the others should
     // be used if possible. It must also be last because a Wayland desktop
     // with XWayland-support likely isolates the apps.
@@ -211,7 +213,7 @@ fn supported_clients(_log_window_changes: bool) -> Vec<(Desktop, &'static str, B
     ]
 }
 
-fn concat_supported_clients(clients: Vec<(Desktop, &'static str, Box<dyn Fn() -> Box<dyn Client>>)>) -> String {
+fn concat_supported_clients(clients: Vec<(Desktop, &'static str, ClintThunk)>) -> String {
     clients
         .into_iter()
         .map(|(_, name, _)| name)
@@ -245,10 +247,7 @@ pub fn build_client(log_window_changes: bool, desktop: Desktop) -> WMClient {
     }
 }
 
-pub fn auto_select_client(
-    clients: Vec<(Desktop, &str, Box<dyn Fn() -> Box<dyn Client>>)>,
-    log_window_changes: bool,
-) -> WMClient {
+pub fn auto_select_client(clients: Vec<(Desktop, &str, ClintThunk)>, log_window_changes: bool) -> WMClient {
     // Desktop chosen at compile time
     if clients.len() == 0 {
         return WMClient::new("none", Box::new(null_client::NullClient), log_window_changes);
