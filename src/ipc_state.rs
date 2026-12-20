@@ -124,7 +124,7 @@ fn execute_ipc_command(
                 .map_err(|errmsg| anyhow!(errmsg))?;
             apply_send_key(InjectScope::Raw, &None, &combos, KeyPhases::Tap, handler, dispatcher, config, mainctrl)
         }
-        IpcCommand::Action(action) => dispatcher.on_action(action, mainctrl),
+        IpcCommand::Action(action) => dispatcher.on_action(action, mainctrl, true),
     }
 }
 
@@ -143,7 +143,7 @@ fn apply_send_key(
         InjectScope::Raw => {
             for combo in combos {
                 for action in to_actions(combo, phases) {
-                    if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
+                    if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
                         return Ok(Some(main_action));
                     }
                 }
@@ -173,7 +173,7 @@ fn apply_send_key(
                 .on_events(events, config, &mut mainctrl.wmclient, &mainctrl.timeout_manager)
                 .map_err(|err| anyhow!("EventHandler failed: {err:?}"))?;
             for action in actions {
-                if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
+                if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
                     return Ok(Some(main_action));
                 }
             }
@@ -197,7 +197,7 @@ fn apply_paste(
     let previous = restore.then(crate::clipboard::read).flatten();
     crate::clipboard::write(text).map_err(|err| anyhow!("failed to write clipboard: {err}"))?;
     for action in to_actions(paste, KeyPhases::Tap) {
-        if let Some(main_action) = dispatcher.on_action(action, mainctrl)? {
+        if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
             return Ok(Some(main_action));
         }
     }

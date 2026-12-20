@@ -563,7 +563,7 @@ fn handle_events<T: Plugin>(
         .map_err(|err| anyhow!("EventHandler failed: {err:?}"))?;
 
     for action in actions {
-        let main_action = dispatcher.on_action(action, mainctrl)?;
+        let main_action = dispatcher.on_action(action, mainctrl, false)?;
         // Stop processing actions, if an action for main is returned.
         if main_action.is_some() {
             return Ok(main_action);

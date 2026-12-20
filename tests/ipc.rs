@@ -207,6 +207,34 @@ pub fn e2e_ipc_up_down_variants() -> anyhow::Result<()> {
 }
 
 #[test]
+pub fn e2e_ipc_remap_to_actions() -> anyhow::Result<()> {
+    let ctrl = XremapController::builder()
+        .allow_stdio_errors(true)
+        .ipc_inject(true)
+        .config_with_ipc(&indoc! {"
+            keymap:
+                - remap:
+                    f11: { close_apps: foo }
+                    f12: { close_apps: fail_with_this_app_class }
+            ",
+        })?
+        .build()?;
+
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["key", "--scope", "remap", "f11"])?);
+    assert_eq!(
+        "err Failed as told: fail_with_this_app_class\n",
+        ctrl.ipc_client_failure(vec!["key", "--scope", "remap", "f12"])?
+    );
+
+    assert!(ctrl
+        .kill_for_output()?
+        .stdout
+        .contains("DeviceTestClient::close_windows_by_app_class() called with: foo"));
+
+    ctrl.kill()
+}
+
+#[test]
 pub fn e2e_ipc_sleep_pauses_but_keeps_the_daemon_responsive() -> anyhow::Result<()> {
     let ctrl = XremapController::builder()
         .ipc_inject(true)
