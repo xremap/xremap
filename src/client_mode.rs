@@ -1,3 +1,4 @@
+use crate::config::IpcOptions;
 use anyhow::{anyhow, Context};
 use clap::Subcommand;
 use serde::{Deserialize, Serialize};
@@ -28,7 +29,7 @@ pub enum ClientCommand {
         device: Option<String>,
         #[arg(long)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        scope: Option<crate::ipc_server::InjectScope>,
+        scope: Option<InjectScope>,
         /// Combos like `ctrl+a`, `f13` or `Down*3` (repeat suffix).
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
         combos: Vec<String>,
@@ -41,7 +42,7 @@ pub enum ClientCommand {
         device: Option<String>,
         #[arg(long)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        scope: Option<crate::ipc_server::InjectScope>,
+        scope: Option<InjectScope>,
         /// Combos like `ctrl+a`, `f13` or `Down*3` (repeat suffix).
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
         combos: Vec<String>,
@@ -54,7 +55,7 @@ pub enum ClientCommand {
         device: Option<String>,
         #[arg(long)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        scope: Option<crate::ipc_server::InjectScope>,
+        scope: Option<InjectScope>,
         /// Combos like `ctrl+a`, `f13` or `Down*3` (repeat suffix).
         #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
         combos: Vec<String>,
@@ -133,6 +134,18 @@ pub enum ClientCommand {
     },
 }
 
+/// Whether injected keys bypass remapping or go through it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum InjectScope {
+    /// Straight to the app; no rule applies. Same semantics as dotool.
+    Raw,
+    /// Through the normal remapping pipeline (experimental_map → modmap →
+    /// keymap), exactly like a physical key. Whether rules apply is still
+    /// controllable with `mode`, `device:` and the usual conditions.
+    Remap,
+}
+
 /// One way a character can be typed, tried in the user's priority order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -203,7 +216,7 @@ fn read_stdin_text() -> anyhow::Result<String> {
 pub fn run(mut command: ClientCommand, socket: Option<PathBuf>) -> anyhow::Result<()> {
     let path = socket
         .or_else(|| std::env::var("XREMAP_SOCKET").ok().map(PathBuf::from))
-        .unwrap_or_else(crate::ipc_server::default_socket_path);
+        .unwrap_or_else(IpcOptions::default_socket_path);
 
     let mut stream = UnixStream::connect(&path).with_context(|| {
         format!("cannot connect to xremap IPC socket {} (is `ipc.socket` enabled in the config?)", path.display())
@@ -266,7 +279,7 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&ClientCommand::Key {
                 device: Some("my-kbd".to_string()),
-                scope: Some(crate::ipc_server::InjectScope::Remap),
+                scope: Some(InjectScope::Remap),
                 combos: vec!["f13".to_string()]
             })
             .unwrap(),

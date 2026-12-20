@@ -236,12 +236,26 @@ pub struct IpcOptions {
     pub inject: bool,
 }
 
+impl IpcOptions {
+    /// Default socket location: $XDG_RUNTIME_DIR (per-user, 0700), with a
+    /// uid-suffixed temp dir fallback.
+    pub fn default_socket_path() -> PathBuf {
+        if let Ok(dir) = std::env::var("XDG_RUNTIME_DIR") {
+            if !dir.is_empty() {
+                return Path::new(&dir).join("xremap.sock");
+            }
+        }
+        let uid = nix::unistd::getuid();
+        std::env::temp_dir().join(format!("xremap-{uid}.sock"))
+    }
+}
+
 impl ParseIpc {
     pub fn finish(self) -> Option<IpcOptions> {
         let socket = match self.socket? {
             // `socket: false` explicitly disables the IPC server.
             SocketSpec::Bool(false) => return None,
-            SocketSpec::Bool(true) => crate::ipc_server::default_socket_path(),
+            SocketSpec::Bool(true) => IpcOptions::default_socket_path(),
             SocketSpec::Path(path) => path,
         };
         Some(IpcOptions {

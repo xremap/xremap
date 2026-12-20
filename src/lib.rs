@@ -30,6 +30,7 @@ mod device;
 mod emit_handler;
 mod event;
 mod event_handler;
+mod ipc_protocol;
 mod ipc_server;
 mod ipc_state;
 mod key_repeater;

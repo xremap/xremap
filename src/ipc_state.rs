@@ -1,9 +1,10 @@
 use crate::action_dispatcher::ActionDispatcher;
-use crate::client_mode::MethodList;
+use crate::client_mode::{InjectScope, MethodList};
 use crate::config::Config;
 use crate::device::InputDeviceInfo;
 use crate::event_handler::EventHandler;
-use crate::ipc_server::{Combo, InjectScope, IpcCommand, IpcServer, KeyPhases};
+use crate::ipc_protocol::{handle_command, Combo, IpcCommand, KeyPhases, Reply};
+use crate::ipc_server::IpcServer;
 use crate::main_controller::MainController;
 use crate::main_impl::MainAction;
 use crate::typist::Typist;
@@ -21,7 +22,7 @@ pub struct IpcState {
     /// Enable the injection command family.
     inject_enabled: bool,
     /// Resolves text to key combos for the `type` command.
-    typist: crate::typist::Typist,
+    typist: Typist,
 }
 
 impl IpcState {
@@ -29,11 +30,10 @@ impl IpcState {
         let Some(ipc) = &config.ipc else { return Ok(None) };
         let server = IpcServer::new(&ipc.socket)
             .with_context(|| format!("Failed to start IPC server on {}", ipc.socket.display()))?;
-        println!("IPC socket listening on {}", ipc.socket.display());
         Ok(Some(IpcState {
             server,
             inject_enabled: ipc.inject,
-            typist: crate::typist::Typist::new(),
+            typist: Typist::new(),
         }))
     }
 
@@ -55,19 +55,14 @@ impl IpcState {
                     Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
                 }
                 let (command, mut reply) = match line {
-                    Ok(line) => crate::ipc_server::handle_command(
-                        &line,
-                        handler.current_mode(),
-                        self.inject_enabled,
-                        config.enable_wheel,
-                    ),
-                    Err(reason) => (None, crate::ipc_server::Reply::Err(reason)),
+                    Ok(line) => handle_command(&line, handler.current_mode(), self.inject_enabled, config.enable_wheel),
+                    Err(reason) => (None, Reply::Err(reason)),
                 };
                 let mut next_action = None;
                 if let Some(command) = command {
                     match execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist) {
                         Ok(action) => next_action = action,
-                        Err(err) => reply = crate::ipc_server::Reply::Err(format!("{err:#}")),
+                        Err(err) => reply = Reply::Err(format!("{err:#}")),
                     }
                 }
                 // Execution errors are command-local. Reply only after the
@@ -132,7 +127,7 @@ fn execute_ipc_command(
 fn apply_send_key(
     scope: InjectScope,
     device: &Option<String>,
-    combos: &[crate::ipc_server::Combo],
+    combos: &[Combo],
     phases: KeyPhases,
     handler: &mut EventHandler,
     dispatcher: &mut ActionDispatcher,
@@ -184,7 +179,7 @@ fn apply_send_key(
 /// input convention.
 fn apply_paste(
     text: &str,
-    paste: &crate::ipc_server::Combo,
+    paste: &Combo,
     restore: bool,
     dispatcher: &mut ActionDispatcher,
     mainctrl: &mut MainController,

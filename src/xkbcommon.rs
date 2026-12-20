@@ -11,7 +11,7 @@
 //! xkeyboard-config data), `type` reports an error instead of silently typing
 //! the wrong characters.
 
-use crate::ipc_server::Combo;
+use crate::ipc_protocol::Combo;
 use crate::xkbcommon_compose::build_sequences;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;

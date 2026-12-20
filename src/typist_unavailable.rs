@@ -3,7 +3,7 @@
 //! are unaffected.
 
 use crate::client_mode::MethodList;
-use crate::ipc_server::Combo;
+use crate::ipc_protocol::Combo;
 
 /// This build has no `type` command (see the `ipc-type` feature).
 pub const AVAILABLE: bool = false;
