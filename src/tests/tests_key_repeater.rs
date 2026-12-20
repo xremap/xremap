@@ -47,7 +47,7 @@ fn wait_for_timer(key_repeater: &KeyRepeater, timeout: Duration) -> bool {
 
 fn on_timeout(key_repeater: &mut KeyRepeater) -> Option<(PathBuf, Key)> {
     match key_repeater.on_timeout().unwrap() {
-        Some(Event::KeyEvent(device, key_event)) => {
+        Some(Event::Key(device, key_event)) => {
             assert_eq!(key_event.value, KeyValue::Repeat);
             Some((device.path.clone(), key_event.key))
         }

@@ -9,9 +9,9 @@ use std::rc::Rc;
 #[derive(Debug, Clone)]
 pub enum Event {
     // InputEvent (EventType::KEY) sent from evdev
-    KeyEvent(Rc<InputDeviceInfo>, KeyEvent),
+    Key(Rc<InputDeviceInfo>, KeyEvent),
     // InputEvent (EventType::Relative) sent from evdev
-    RelativeEvent(Rc<InputDeviceInfo>, RelativeEvent),
+    Relative(Rc<InputDeviceInfo>, RelativeEvent),
     // Any other InputEvent type sent from evdev
     OtherEvents(InputEvent),
     // Timer for nested override reached its timeout
@@ -44,27 +44,27 @@ impl Event {
     // Convert evdev's raw InputEvent to xremap's internal Event
     pub fn new(device: Rc<InputDeviceInfo>, event: InputEvent) -> Event {
         match event.event_type() {
-            EventType::KEY => Event::KeyEvent(device, KeyEvent::new_with(event.code(), event.value())),
-            EventType::RELATIVE => Event::RelativeEvent(device, RelativeEvent::new_with(event.code(), event.value())),
+            EventType::KEY => Event::Key(device, KeyEvent::new_with(event.code(), event.value())),
+            EventType::RELATIVE => Event::Relative(device, RelativeEvent::new_with(event.code(), event.value())),
             _ => Event::OtherEvents(event),
         }
     }
 
     #[cfg(test)]
     pub fn key_release(code: Key) -> Event {
-        Event::KeyEvent(crate::tests::get_input_device_info(), KeyEvent::new(code, KeyValue::Release))
+        Event::Key(crate::tests::get_input_device_info(), KeyEvent::new(code, KeyValue::Release))
     }
     #[cfg(test)]
     pub fn key_press(code: Key) -> Event {
-        Event::KeyEvent(crate::tests::get_input_device_info(), KeyEvent::new(code, KeyValue::Press))
+        Event::Key(crate::tests::get_input_device_info(), KeyEvent::new(code, KeyValue::Press))
     }
     #[cfg(test)]
     pub fn key_repeat(code: Key) -> Event {
-        Event::KeyEvent(crate::tests::get_input_device_info(), KeyEvent::new(code, KeyValue::Repeat))
+        Event::Key(crate::tests::get_input_device_info(), KeyEvent::new(code, KeyValue::Repeat))
     }
     #[cfg(test)]
     pub fn relative(code: u16, value: i32) -> Event {
-        Event::RelativeEvent(crate::tests::get_input_device_info(), RelativeEvent { code, value })
+        Event::Relative(crate::tests::get_input_device_info(), RelativeEvent { code, value })
     }
 }
 

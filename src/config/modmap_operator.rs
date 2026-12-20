@@ -138,7 +138,7 @@ impl KeyAction {
                 if self.bypass {
                     Event::ByPass(KeyEvent::new(*key, value))
                 } else {
-                    Event::KeyEvent(device.clone(), KeyEvent::new(*key, value))
+                    Event::Key(device.clone(), KeyEvent::new(*key, value))
                 }
             })
             .collect()
@@ -153,7 +153,7 @@ impl KeyAction {
                 if self.bypass {
                     Event::ByPass(KeyEvent::new(key, value))
                 } else {
-                    Event::KeyEvent(device.clone(), KeyEvent::new(key, value))
+                    Event::Key(device.clone(), KeyEvent::new(key, value))
                 }
             })
             .collect()
@@ -167,7 +167,7 @@ impl KeyAction {
                 if self.bypass {
                     Event::ByPass(KeyEvent::new(key, KeyValue::Release))
                 } else {
-                    Event::KeyEvent(device.clone(), KeyEvent::new(key, KeyValue::Release))
+                    Event::Key(device.clone(), KeyEvent::new(key, KeyValue::Release))
                 }
             })
             .collect()

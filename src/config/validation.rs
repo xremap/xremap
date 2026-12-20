@@ -92,8 +92,8 @@ fn traverse_actions(actions: &Vec<KeymapAction>) -> anyhow::Result<()> {
             KeymapAction::KeyCombo(key_combo) | KeymapAction::WithMark(key_combo) => {
                 traverse_keymap_output_keys(&vec![key_combo.key])?;
             }
-            KeymapAction::KeyPress(key) | KeymapAction::KeyRepeat(key) | KeymapAction::KeyRelease(key) => {
-                traverse_keymap_output_keys(&vec![*key])?;
+            KeymapAction::KeyEvent(key_event) => {
+                traverse_keymap_output_keys(&vec![key_event.key])?;
             }
             _ => {}
         }

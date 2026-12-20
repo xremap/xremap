@@ -42,7 +42,7 @@ impl StaticOperator for SimOperator {
         }
 
         match event {
-            Event::KeyEvent(_, _) => Box::new(ActiveSimOperator {
+            Event::Key(_, _) => Box::new(ActiveSimOperator {
                 definition: self.definition.clone(),
                 start_inst: Instant::now(),
                 buffered: vec![],
@@ -111,7 +111,7 @@ impl ActiveOperator for ActiveSimOperator {
 
                     OperatorAction::Undecided
                 } else {
-                    self.buffered.push(Event::KeyEvent(device.clone(), key_event.clone()));
+                    self.buffered.push(Event::Key(device.clone(), key_event.clone()));
 
                     OperatorAction::Undecided
                 }
@@ -149,7 +149,7 @@ impl ActiveOperator for ActiveSimOperator {
 
                     OperatorAction::Cancel
                 } else {
-                    self.buffered.push(Event::KeyEvent(device.clone(), key_event.clone()));
+                    self.buffered.push(Event::Key(device.clone(), key_event.clone()));
 
                     OperatorAction::Undecided
                 }

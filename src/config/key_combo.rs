@@ -1,4 +1,6 @@
-use crate::config::{key::parse_key, keymap_action::KeymapAction};
+use crate::config::key::parse_key;
+use crate::config::keymap_action::KeymapAction;
+use crate::KeyValue;
 use evdev::KeyCode as Key;
 use serde::{Deserialize, Deserializer};
 use std::error::Error;
@@ -36,7 +38,7 @@ impl ParseCombo {
             match mode {
                 EmitMode::Key => {
                     // Default key-tap when no explicit modifiers.
-                    vec![KeymapAction::KeyPress(self.key), KeymapAction::KeyRelease(self.key)]
+                    vec![(self.key, KeyValue::Press).into(), (self.key, KeyValue::Release).into()]
                 }
                 EmitMode::Combo => {
                     // Default key-combo when no explicit modifiers.

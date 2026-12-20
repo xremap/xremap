@@ -28,7 +28,7 @@ impl StaticOperator for DoubleTapOperator {
         }
 
         match event {
-            Event::KeyEvent(_, key_event) => Box::new(ActiveDoubleTapOperator {
+            Event::Key(_, key_event) => Box::new(ActiveDoubleTapOperator {
                 key: key_event.key,
                 definition: self.definition.clone(),
                 start_inst: Instant::now(),
@@ -91,7 +91,7 @@ impl ActiveOperator for ActiveDoubleTapOperator {
             }
             // Buffer events when matching
             State::Pressed | State::Tapped => {
-                self.buffered.push(Event::KeyEvent(device.clone(), key_event.clone()));
+                self.buffered.push(Event::Key(device.clone(), key_event.clone()));
 
                 OperatorAction::Undecided
             }
@@ -115,7 +115,7 @@ impl ActiveOperator for ActiveDoubleTapOperator {
                 OperatorAction::Undecided
             }
             State::Tapped | State::Pressed => {
-                self.buffered.push(Event::KeyEvent(device.clone(), key_event.clone()));
+                self.buffered.push(Event::Key(device.clone(), key_event.clone()));
 
                 OperatorAction::Undecided
             }

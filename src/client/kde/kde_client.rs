@@ -23,7 +23,7 @@ impl KdeClient {
     pub fn new(log_window_changes: bool) -> KdeClient {
         KdeClient {
             active_window: Arc::new(Mutex::new(ActiveWindow::default())),
-            oneoff_scripts: KwinScripts::new(),
+            oneoff_scripts: KwinScripts::default(),
             log_window_changes,
             _server: None,
         }

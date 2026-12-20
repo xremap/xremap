@@ -37,18 +37,22 @@ pub struct DeviceTestClient;
 #[cfg(feature = "device-test")]
 impl Client for DeviceTestClient {
     fn test_connection(&mut self) -> anyhow::Result<()> {
+        println!("DeviceTestClient::test_connection() called");
         Ok(())
     }
 
     fn supported(&mut self) -> bool {
+        println!("DeviceTestClient::supported() called");
         true
     }
 
     fn current_window(&mut self) -> Option<String> {
+        println!("DeviceTestClient::current_window() called");
         None
     }
 
     fn current_application(&mut self) -> Option<String> {
+        println!("DeviceTestClient::current_application() called");
         None
     }
 
@@ -63,10 +67,16 @@ impl Client for DeviceTestClient {
     }
 
     fn window_list(&mut self) -> anyhow::Result<Vec<WindowInfo>> {
+        println!("DeviceTestClient::window_list() called");
         Ok(vec![])
     }
 
-    fn close_windows_by_app_class(&mut self, _app_class: &str) -> anyhow::Result<()> {
-        Ok(())
+    fn close_windows_by_app_class(&mut self, app_class: &str) -> anyhow::Result<()> {
+        if app_class == "fail_with_this_app_class" {
+            bail!("Failed as told: fail_with_this_app_class");
+        } else {
+            println!("DeviceTestClient::close_windows_by_app_class() called with: {app_class}");
+            Ok(())
+        }
     }
 }

@@ -1,5 +1,5 @@
 use crate::client_mode::{MethodList, TypingMethod};
-use crate::ipc_server::Combo;
+use crate::ipc_protocol::Combo;
 use crate::xkbcommon::Keymap;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;

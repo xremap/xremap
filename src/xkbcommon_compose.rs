@@ -1,4 +1,4 @@
-use crate::ipc_server::Combo;
+use crate::ipc_protocol::Combo;
 use crate::xkbcommon::Candidate;
 use std::collections::HashMap;
 use std::ffi::CString;

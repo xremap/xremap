@@ -24,7 +24,7 @@ impl ThrottleOperator {
 impl StaticOperator for ThrottleOperator {
     fn get_active(&self, event: &Event, _: &Rc<TimeoutManager>) -> Box<dyn ActiveOperator> {
         match event {
-            Event::KeyEvent(_, key_event) => Box::new(ActiveThrottleOperator {
+            Event::Key(_, key_event) => Box::new(ActiveThrottleOperator {
                 key: key_event.key,
                 definition: self.definition.clone(),
                 actions: ExpmapActions {
@@ -97,7 +97,7 @@ impl ActiveOperator for ActiveThrottleOperator {
                         self.on_press(device, key_event)
                     } else {
                         self.state = State::Done;
-                        OperatorAction::Done(vec![Event::KeyEvent(device, key_event.clone())])
+                        OperatorAction::Done(vec![Event::Key(device, key_event.clone())])
                     }
                 } else {
                     if key_event.key == self.key {

@@ -367,7 +367,7 @@ fn static_lookup(
     debug_assert!(candidates.is_none());
 
     let (device, key_event) = match &event {
-        Event::KeyEvent(device, key_event) => (device, key_event),
+        Event::Key(device, key_event) => (device, key_event),
         Event::Tick => {
             // Ignore, because static operators can't be triggered by timeout.
             return;
@@ -379,7 +379,7 @@ fn static_lookup(
     };
 
     if !matches!(key_event.value, KeyValue::Press) {
-        emit.push(Event::KeyEvent(device.clone(), key_event.clone()));
+        emit.push(Event::Key(device.clone(), key_event.clone()));
         return;
     }
 
@@ -421,7 +421,7 @@ fn static_lookup(
             try_candidates(event, left, candidates);
         }
         None => {
-            emit.push(Event::KeyEvent(device.clone(), key_event.clone()));
+            emit.push(Event::Key(device.clone(), key_event.clone()));
         }
     };
 }

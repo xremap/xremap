@@ -67,10 +67,10 @@ pub fn apply_plugin(plugin: &mut impl Plugin, events: Vec<Event>) -> Vec<Event> 
     events
         .into_iter()
         .flat_map(|event| match event {
-            Event::KeyEvent(device, key_event) => plugin
+            Event::Key(device, key_event) => plugin
                 .on_key_event(key_event.key, key_event.value)
                 .into_iter()
-                .map(|(key, value)| Event::KeyEvent(device.clone(), KeyEvent::new(key, value)))
+                .map(|(key, value)| Event::Key(device.clone(), KeyEvent::new(key, value)))
                 .collect(),
             _ => {
                 vec![event]

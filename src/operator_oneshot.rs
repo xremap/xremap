@@ -22,7 +22,7 @@ impl OneshotOperator {
 impl StaticOperator for OneshotOperator {
     fn get_active(&self, event: &Event, _: &Rc<TimeoutManager>) -> Box<dyn ActiveOperator> {
         match event {
-            Event::KeyEvent(_, key_event) => Box::new(ActiveOneshotOperator {
+            Event::Key(_, key_event) => Box::new(ActiveOneshotOperator {
                 key: key_event.key,
                 actions: self.actions.clone(),
                 state: State::New,
@@ -79,7 +79,7 @@ impl ActiveOperator for ActiveOneshotOperator {
                     events.push(Event::ByPassLocal(device, key_event.clone()));
                     OperatorAction::Partial(events)
                 } else {
-                    let mut events = vec![Event::KeyEvent(device.clone(), key_event.clone())];
+                    let mut events = vec![Event::Key(device.clone(), key_event.clone())];
                     // Releasing after interrupting key.
                     events.extend(self.actions.emit(device, KeyValue::Release));
                     self.state = State::Done;

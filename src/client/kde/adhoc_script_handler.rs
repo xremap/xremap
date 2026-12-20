@@ -3,6 +3,7 @@ use std::env::temp_dir;
 use std::path::Path;
 use zbus::{block_on, Connection};
 
+#[derive(Default)]
 pub struct AdhocScriptHandler {}
 
 /// The dbus API is slightly different between plugin and adhoc scripts. Adhoc scripts
@@ -10,10 +11,6 @@ pub struct AdhocScriptHandler {}
 /// Logging and exceptions are not returned. They must be found in the journal.
 /// The script isn't unloaded automatically, when it ends execution by it self.
 impl AdhocScriptHandler {
-    pub fn new() -> Self {
-        Self {}
-    }
-
     /// Doesn't wait for the script to finish.
     /// Unloads the script from dbus.
     pub fn run_script(&self, script: &str) -> Result<()> {

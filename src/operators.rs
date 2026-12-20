@@ -30,7 +30,7 @@ pub trait ActiveOperator: Debug {
     /// Either implement this method, or each of the methods called by this one.
     fn on_event(&mut self, event: &Event) -> OperatorAction {
         match event {
-            Event::KeyEvent(device, key_event) => match key_event.value {
+            Event::Key(device, key_event) => match key_event.value {
                 KeyValue::Press => self.on_press(device.clone(), key_event),
                 KeyValue::Release => self.on_release(device.clone(), key_event),
                 KeyValue::Repeat => self.on_repeat(device.clone(), key_event),

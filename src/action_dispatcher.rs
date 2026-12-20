@@ -22,7 +22,12 @@ impl ActionDispatcher {
     }
 
     // Execute Actions created by EventHandler. This should be the only public method of ActionDispatcher.
-    pub fn on_action(&mut self, action: Action, mainctrl: &mut MainController) -> anyhow::Result<Option<MainAction>> {
+    pub fn on_action(
+        &mut self,
+        action: Action,
+        mainctrl: &mut MainController,
+        all_fatal: bool,
+    ) -> anyhow::Result<Option<MainAction>> {
         match action {
             Action::KeyEvent(key_event) => self.on_key_event(key_event)?,
             Action::RelativeEvent(relative_event) => self.on_relative_event(relative_event)?,
@@ -48,10 +53,15 @@ impl ActionDispatcher {
                 return Ok(Some(MainAction::Reload { full: false }));
             }
             _ => {
-                self.handle_non_fatal_action(action, mainctrl)
-                    .context("Failed handling action.")
-                    .err()
-                    .inspect(|err| error!("{err:?}"));
+                let result = self.handle_non_fatal_action(action, mainctrl);
+                if all_fatal {
+                    result?;
+                } else {
+                    result
+                        .context("Failed handling action.")
+                        .err()
+                        .inspect(|err| error!("{err:?}"));
+                }
             }
         }
 

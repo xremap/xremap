@@ -26,12 +26,12 @@ impl EmitHandler {
 
         for event in events {
             match event {
-                Event::KeyEvent(..) => {
+                Event::Key(..) => {
                     result.push(event);
                 }
                 // Extract the event, that operators have ignored.
                 Event::ByPassLocal(device, key_event) => {
-                    result.push(Event::KeyEvent(device, key_event));
+                    result.push(Event::Key(device, key_event));
                 }
                 // Will only happen with multiple expmaps. Because Event::ByPass
                 //  is created first time by EmitHandler.
@@ -43,11 +43,11 @@ impl EmitHandler {
                             result.push(Event::ByPass(KeyEvent::new(key, value)));
                         } else {
                             // These events will be interpreted as 'physical' events by later levels.
-                            result.push(Event::KeyEvent(device.clone(), KeyEvent::new(key, value)));
+                            result.push(Event::Key(device.clone(), KeyEvent::new(key, value)));
                         }
                     }
                 }
-                Event::RelativeEvent(..) | Event::OtherEvents(..) | Event::OverrideTimeout | Event::Tick => {
+                Event::Relative(..) | Event::OtherEvents(..) | Event::OverrideTimeout | Event::Tick => {
                     result.push(event);
                 }
             };
@@ -62,7 +62,7 @@ impl EmitHandler {
 }
 
 fn update_modifier_state(modifiers: &mut Vec<Key>, event: &Event) {
-    if let Event::KeyEvent(_, key_event) = event {
+    if let Event::Key(_, key_event) = event {
         let key = key_event.key;
 
         if !MODIFIER_KEYS.contains(&key) {

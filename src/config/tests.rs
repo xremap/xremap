@@ -833,7 +833,7 @@ fn test_ipc_config_defaults() {
         "})
     .unwrap();
     let ipc = config.ipc.expect("ipc should be enabled");
-    assert_eq!(ipc.socket, crate::ipc_server::default_socket_path());
+    assert_eq!(ipc.socket, IpcOptions::default_socket_path());
     assert!(!ipc.inject, "injection is off by default");
 }
 
