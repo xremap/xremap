@@ -4,10 +4,8 @@ use crate::config::key::parse_key;
 use crate::config::key_aliases::pre_load_key_aliases;
 use crate::config::key_combo::parse_modifier_alias;
 use crate::config::ConfigFiletype;
-use crate::device::InputDeviceInfo;
-use crate::event::{Event, KeyEvent, KeyValue, RelativeEvent};
+use crate::event::RelativeEvent;
 use evdev::{KeyCode as Key, RelativeAxisCode};
-use std::rc::Rc;
 use std::time::Duration;
 
 // ── Protocol ────────────────────────────────────────────────────────────────
@@ -62,7 +60,7 @@ impl Combo {
     /// the same `parse_key` used by the config (F13, KEY_F13, CODE_191, ...).
     /// A lone modifier name (`shift`) is the left-hand key, so `keydown shift`
     /// can hold a modifier that survives across commands.
-    pub fn parse(input: &str) -> Result<Combo, String> {
+    fn parse(input: &str) -> Result<Combo, String> {
         pre_load_key_aliases("", ConfigFiletype::Yaml).map_err(|err| err.to_string())?;
         // Split a key-combo string on `+` or `-`. Both are accepted as separators.
         let parts: Vec<&str> = input.split(['+', '-']).collect();
@@ -88,7 +86,7 @@ impl Combo {
     }
 
     /// Parse a combo with an optional `*N` repeat suffix (`Down*3`).
-    pub fn parse_with_repeat(input: &str) -> Result<Vec<Combo>, String> {
+    fn parse_with_repeat(input: &str) -> Result<Vec<Combo>, String> {
         let (base, repeat) = match input.rsplit_once('*') {
             Some((base, count)) => {
                 let count: usize = count.parse().map_err(|_| format!("invalid repeat count: {count}"))?;
@@ -99,43 +97,7 @@ impl Combo {
             }
             None => (input, 1),
         };
-        let combo = Combo::parse(base)?;
-        Ok(vec![combo; repeat])
-    }
-
-    /// Modifier presses, key press/release, modifier releases in reverse order.
-    /// `down`/`up` select which halves are produced (keydown/keyup commands).
-    pub fn to_actions(&self, phases: KeyPhases) -> Vec<Action> {
-        self.to_event_pairs(phases)
-            .into_iter()
-            .map(|(key, value)| Action::KeyEvent(KeyEvent::new(key, value)))
-            .collect()
-    }
-
-    /// Same sequence as `to_actions`, but as pipeline events for scopes that
-    /// go through EventHandler. `device` is the synthetic IPC device identity.
-    pub fn to_events(&self, device: Rc<InputDeviceInfo>, phases: KeyPhases) -> Vec<Event> {
-        self.to_event_pairs(phases)
-            .into_iter()
-            .map(|(key, value)| Event::Key(device.clone(), KeyEvent::new(key, value)))
-            .collect()
-    }
-
-    fn to_event_pairs(&self, phases: KeyPhases) -> Vec<(Key, KeyValue)> {
-        let mut pairs = Vec::with_capacity(self.modifiers.len() * 2 + 2);
-        if phases == KeyPhases::Tap || phases == KeyPhases::Down {
-            for modifier in &self.modifiers {
-                pairs.push((*modifier, KeyValue::Press));
-            }
-            pairs.push((self.key, KeyValue::Press));
-        }
-        if phases == KeyPhases::Tap || phases == KeyPhases::Up {
-            pairs.push((self.key, KeyValue::Release));
-            for modifier in self.modifiers.iter().rev() {
-                pairs.push((*modifier, KeyValue::Release));
-            }
-        }
-        pairs
+        Ok(vec![Combo::parse(base)?; repeat])
     }
 }
 
