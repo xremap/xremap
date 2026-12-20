@@ -56,23 +56,6 @@ pub struct Combo {
     pub key: Key,
 }
 
-/// Parse one combo part as a modifier, reusing the config parser: the same
-/// aliases (S/C/A/M/SUPER/WIN/..., case-insensitive) and exact keys
-/// (KEY_RIGHTALT, CODE_...) as `modmap`/`keymap` source modifiers.
-fn parse_combo_modifier(part: &str) -> Option<Key> {
-    parse_modifier_alias(part)
-        .map(|modifier| modifier.to_key())
-        .or_else(|| parse_key(part).ok())
-}
-
-/// Split a key-combo string on `+` or `-`. Both are accepted as separators:
-/// config files traditionally use `-` (e.g. `ctrl-a`), the IPC uses `+`
-/// (e.g. `ctrl+a`). Key names contain neither character, so the two
-/// separators are unambiguous.
-pub fn split_key_combo(input: &str) -> Vec<&str> {
-    input.split(['+', '-']).collect()
-}
-
 impl Combo {
     /// `ctrl+shift+a` → modifiers [LCTRL, LSHIFT], key A. The config `-`
     /// separator is accepted too (`ctrl-shift-a`). Key names go through
@@ -81,11 +64,15 @@ impl Combo {
     /// can hold a modifier that survives across commands.
     pub fn parse(input: &str) -> Result<Combo, String> {
         pre_load_key_aliases("", ConfigFiletype::Yaml).map_err(|err| err.to_string())?;
-        let parts: Vec<&str> = split_key_combo(input);
+        // Split a key-combo string on `+` or `-`. Both are accepted as separators.
+        let parts: Vec<&str> = input.split(['+', '-']).collect();
         let (key_part, modifier_parts) = parts.split_last().ok_or("empty combo")?;
         let mut modifiers = Vec::new();
         for part in modifier_parts {
-            let key = parse_combo_modifier(part).ok_or_else(|| format!("unknown modifier: {part}"))?;
+            let key = parse_modifier_alias(part)
+                .map(|modifier| modifier.to_key())
+                .or_else(|| parse_key(part).ok())
+                .ok_or_else(|| format!("unknown modifier: {part}"))?;
             modifiers.push(key);
         }
         let key = match parse_key(key_part) {
