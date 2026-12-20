@@ -2,17 +2,12 @@ use super::adhoc_script_handler::AdhocScriptHandler;
 use anyhow::Result;
 use indoc::indoc;
 
+#[derive(Default)]
 pub struct KwinScripts {
     adhoc_script_handler: AdhocScriptHandler,
 }
 
 impl KwinScripts {
-    pub fn new() -> KwinScripts {
-        KwinScripts {
-            adhoc_script_handler: AdhocScriptHandler::new(),
-        }
-    }
-
     pub fn send_active_window_script_once(&self) -> Result<()> {
         let script = [COMMON_FUNCTIONS, "notifyActiveWindow(get_active_window());"].join("\n");
 
