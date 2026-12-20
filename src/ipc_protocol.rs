@@ -192,7 +192,7 @@ fn injection_disabled() -> (Option<IpcCommand>, Reply) {
 
 /// Pure command handling, testable without a socket.
 /// Returns the command to apply in the main loop (if any) and the reply.
-pub fn handle_command(
+pub fn prepare_command(
     line: &str,
     current_mode: &str,
     inject_enabled: bool,
@@ -201,6 +201,24 @@ pub fn handle_command(
     let request: ClientCommand = match serde_json::from_str(line) {
         Ok(request) => request,
         Err(err) => return (None, Reply::Err(describe_parse_error(err))),
+    };
+    // Check permission
+    match &request {
+        ClientCommand::Ping | ClientCommand::GetMode | ClientCommand::SetMode { .. } => {}
+        ClientCommand::Key { .. }
+        | ClientCommand::Keydown { .. }
+        | ClientCommand::Keyup { .. }
+        | ClientCommand::Sleep { .. }
+        | ClientCommand::Click { .. }
+        | ClientCommand::Wheel { .. }
+        | ClientCommand::Hwheel { .. }
+        | ClientCommand::Mousemove { .. }
+        | ClientCommand::Paste { .. }
+        | ClientCommand::Type { .. } => {
+            if !inject_enabled {
+                return injection_disabled();
+            }
+        }
     };
     match request {
         ClientCommand::Ping => (None, Reply::Pong),
@@ -212,54 +230,34 @@ pub fn handle_command(
             (Some(IpcCommand::SetMode(mode)), Reply::Ok)
         }
         ClientCommand::Key { scope, device, combos } => {
-            if !inject_enabled {
-                return injection_disabled();
-            }
             match parse_key_request(scope, device, &combos, KeyPhases::Tap) {
                 Ok(command) => (Some(command), Reply::Ok),
                 Err(reason) => (None, Reply::Err(reason)),
             }
         }
         ClientCommand::Keydown { scope, device, combos } => {
-            if !inject_enabled {
-                return injection_disabled();
-            }
             match parse_key_request(scope, device, &combos, KeyPhases::Down) {
                 Ok(command) => (Some(command), Reply::Ok),
                 Err(reason) => (None, Reply::Err(reason)),
             }
         }
         ClientCommand::Keyup { scope, device, combos } => {
-            if !inject_enabled {
-                return injection_disabled();
-            }
             match parse_key_request(scope, device, &combos, KeyPhases::Up) {
                 Ok(command) => (Some(command), Reply::Ok),
                 Err(reason) => (None, Reply::Err(reason)),
             }
         }
         ClientCommand::Sleep { milliseconds } => {
-            if !inject_enabled {
-                return injection_disabled();
-            }
             if !(1..=MAX_SLEEP_MS).contains(&milliseconds) {
                 return (None, Reply::Err(format!("sleep takes 1..={MAX_SLEEP_MS} milliseconds")));
             }
             (Some(IpcCommand::Action(Action::Delay(Duration::from_millis(milliseconds)))), Reply::Ok)
         }
-        ClientCommand::Click { buttons } => {
-            if !inject_enabled {
-                return injection_disabled();
-            }
-            match parse_click_request(&buttons) {
-                Ok(command) => (Some(command), Reply::Ok),
-                Err(reason) => (None, Reply::Err(reason)),
-            }
-        }
+        ClientCommand::Click { buttons } => match parse_click_request(&buttons) {
+            Ok(command) => (Some(command), Reply::Ok),
+            Err(reason) => (None, Reply::Err(reason)),
+        },
         ClientCommand::Wheel { amount } => {
-            if !inject_enabled {
-                return injection_disabled();
-            }
             // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
             // axis, and emitting an unregistered axis is silently dropped by
             // the kernel. Fail loudly instead of replying `ok` for no effect.
@@ -278,9 +276,6 @@ pub fn handle_command(
             )
         }
         ClientCommand::Hwheel { amount } => {
-            if !inject_enabled {
-                return injection_disabled();
-            }
             if !enable_wheel {
                 return (
                     None,
@@ -295,27 +290,19 @@ pub fn handle_command(
                 Reply::Ok,
             )
         }
-        ClientCommand::Mousemove { x, y } => {
-            if !inject_enabled {
-                return injection_disabled();
-            }
-            (
-                Some(IpcCommand::Action(Action::MouseMovementEventCollection(vec![
-                    RelativeEvent::new_with(RelativeAxisCode::REL_X.0, x),
-                    RelativeEvent::new_with(RelativeAxisCode::REL_Y.0, y),
-                ]))),
-                Reply::Ok,
-            )
-        }
+        ClientCommand::Mousemove { x, y } => (
+            Some(IpcCommand::Action(Action::MouseMovementEventCollection(vec![
+                RelativeEvent::new_with(RelativeAxisCode::REL_X.0, x),
+                RelativeEvent::new_with(RelativeAxisCode::REL_Y.0, y),
+            ]))),
+            Reply::Ok,
+        ),
         ClientCommand::Paste {
             text,
             paste,
             restore,
             stdin: _,
         } => {
-            if !inject_enabled {
-                return injection_disabled();
-            }
             let text = text.join(" ");
             if text.is_empty() {
                 return (None, Reply::Err("paste requires text".into()));
@@ -338,15 +325,10 @@ pub fn handle_command(
             variant,
             method,
             stdin: _,
-        } => {
-            if !inject_enabled {
-                return injection_disabled();
-            }
-            match parse_type_request(text, layout, variant, method) {
-                Ok(command) => (Some(command), Reply::Ok),
-                Err(reason) => (None, Reply::Err(reason)),
-            }
-        }
+        } => match parse_type_request(text, layout, variant, method) {
+            Ok(command) => (Some(command), Reply::Ok),
+            Err(reason) => (None, Reply::Err(reason)),
+        },
     }
 }
 

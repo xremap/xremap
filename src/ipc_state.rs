@@ -5,7 +5,7 @@ use crate::config::Config;
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, KeyValue};
 use crate::event_handler::EventHandler;
-use crate::ipc_protocol::{handle_command, Combo, IpcCommand, KeyPhases, Reply};
+use crate::ipc_protocol::{prepare_command, Combo, IpcCommand, KeyPhases, Reply};
 use crate::ipc_server::IpcServer;
 use crate::main_controller::MainController;
 use crate::main_impl::MainAction;
@@ -57,7 +57,9 @@ impl IpcState {
                     Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
                 }
                 let (command, mut reply) = match line {
-                    Ok(line) => handle_command(&line, handler.current_mode(), self.inject_enabled, config.enable_wheel),
+                    Ok(line) => {
+                        prepare_command(&line, handler.current_mode(), self.inject_enabled, config.enable_wheel)
+                    }
                     Err(reason) => (None, Reply::Err(reason)),
                 };
                 let mut next_action = None;
