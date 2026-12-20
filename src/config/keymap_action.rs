@@ -3,6 +3,8 @@ use crate::config::key::parse_key;
 use crate::config::key_combo::{EmitMode, KeyCombo, ParseCombo};
 use crate::config::keymap_action_without_args::ActionWithoutArgs;
 use crate::config::nested_remap::{ParseRemap, Remap};
+use crate::event::KeyEvent;
+use crate::KeyValue;
 use evdev::KeyCode as Key;
 use serde::{de, Deserialize, Deserializer};
 use std::collections::HashMap;
@@ -11,9 +13,7 @@ use std::fmt::Debug;
 #[derive(Clone, Debug)]
 pub enum KeymapAction {
     KeyCombo(KeyCombo),
-    KeyPress(Key),
-    KeyRepeat(Key),
-    KeyRelease(Key),
+    KeyEvent(KeyEvent),
     Remap(Remap),
     Launch(Vec<String>),
     SetMode(String),
@@ -23,6 +23,12 @@ pub enum KeymapAction {
     Sleep(u64),
     CloseByAppClass(String),
     Action(ActionWithoutArgs),
+}
+
+impl Into<KeymapAction> for (Key, KeyValue) {
+    fn into(self) -> KeymapAction {
+        KeymapAction::KeyEvent(KeyEvent::new(self.0, self.1))
+    }
 }
 
 // Values in `keymap.remap`
@@ -62,9 +68,9 @@ impl ParseKeymapAction {
             .into_iter()
             .flat_map(|action| match action {
                 ParseKeymapAction::KeyCombo(value) => value.finish(mode),
-                ParseKeymapAction::KeyPress(value) => vec![KeymapAction::KeyPress(value)],
-                ParseKeymapAction::KeyRepeat(value) => vec![KeymapAction::KeyRepeat(value)],
-                ParseKeymapAction::KeyRelease(value) => vec![KeymapAction::KeyRelease(value)],
+                ParseKeymapAction::KeyPress(key) => vec![(key, KeyValue::Press).into()],
+                ParseKeymapAction::KeyRepeat(key) => vec![(key, KeyValue::Repeat).into()],
+                ParseKeymapAction::KeyRelease(key) => vec![(key, KeyValue::Release).into()],
                 ParseKeymapAction::Remap(value) => vec![KeymapAction::Remap(value.finish())],
                 ParseKeymapAction::Launch(value) => vec![KeymapAction::Launch(value)],
                 ParseKeymapAction::SetMode(value) => vec![KeymapAction::SetMode(value)],

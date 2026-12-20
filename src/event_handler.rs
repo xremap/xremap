@@ -696,15 +696,7 @@ impl EventHandler {
                 extra_modifiers_pressed,
                 emit,
             ),
-            KeymapAction::KeyPress(key) => {
-                emit.push(Action::KeyEvent(KeyEvent::new(*key, KeyValue::Press)));
-            }
-            KeymapAction::KeyRepeat(key) => {
-                emit.push(Action::KeyEvent(KeyEvent::new(*key, KeyValue::Repeat)));
-            }
-            KeymapAction::KeyRelease(key) => {
-                emit.push(Action::KeyEvent(KeyEvent::new(*key, KeyValue::Release)));
-            }
+            KeymapAction::KeyEvent(key_event) => emit.push(Action::KeyEvent(key_event.clone())),
             KeymapAction::Remap(remap) => {
                 matching_state.add_override(remap, key, mod_trigger, exact_match)?;
             }
@@ -1118,7 +1110,7 @@ impl MatchingState {
                 // matter if they timeout or not. Therefore they have no default.
                 None
             }
-            None => Some(vec![KeymapAction::KeyPress(*key), KeymapAction::KeyRelease(*key)]),
+            None => Some(vec![(*key, KeyValue::Press).into(), (*key, KeyValue::Release).into()]),
         };
 
         // Only set timeout if it's the first of multiple eligible remaps
