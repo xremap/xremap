@@ -12,7 +12,7 @@ pub fn print_events(events: &Vec<Event>) {
 
 fn format_event(event: &Event) -> String {
     match event {
-        Event::KeyEvent(_, key_event) => {
+        Event::Key(_, key_event) => {
             let value = match key_event.value {
                 KeyValue::Press => "key_press",
                 KeyValue::Release => "key_release",

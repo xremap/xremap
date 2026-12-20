@@ -393,7 +393,7 @@ fn test_device_override() {
 
     assert_actions(
         config,
-        vec![Event::KeyEvent(
+        vec![Event::Key(
             Rc::new(InputDeviceInfo {
                 name: "Some Device".into(),
                 path: PathBuf::from("/dev/input/event0"),
@@ -414,7 +414,7 @@ fn test_device_override() {
 
     assert_actions(
         config,
-        vec![Event::KeyEvent(
+        vec![Event::Key(
             Rc::new(InputDeviceInfo {
                 name: "Other Device".into(),
                 path: PathBuf::from("/dev/input/event1"),

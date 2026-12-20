@@ -119,7 +119,7 @@ impl EventHandler {
         for event in events {
             wmclient.clear_app_class_and_title();
 
-            if let Event::KeyEvent(_, key_event) = &event {
+            if let Event::Key(_, key_event) = &event {
                 debug!("=> {}: {:?}", key_event.value.display(), key_event.key);
             }
 
@@ -129,10 +129,10 @@ impl EventHandler {
             // Apply keymap
             for event in modmap_events {
                 match event {
-                    Event::KeyEvent(device, key_event) => {
+                    Event::Key(device, key_event) => {
                         self.on_key_event(key_event.key, key_event.value, &device, config, wmclient)?;
                     }
-                    Event::RelativeEvent(device, relative_event) => {
+                    Event::Relative(device, relative_event) => {
                         // Send as disguised-event
                         let key = relative_event.to_disguised_key();
                         match self.find_keymap(config, &key, &device, wmclient, false)? {
@@ -218,7 +218,7 @@ impl EventHandler {
         }
 
         match &mut events[0] {
-            Event::KeyEvent(_, key_event) => {
+            Event::Key(_, key_event) => {
                 if value != key_event.value {
                     // When multiple keys are emitted, then it also comes here which makes it fail.
                     return;
@@ -239,7 +239,7 @@ impl EventHandler {
                 // Doesn't get the quick fix, because the quick fix works poorly, anyway.
             }
             // Cannot be emitted from modmap, so can't come here.
-            Event::RelativeEvent(..)
+            Event::Relative(..)
             | Event::OtherEvents(..)
             | Event::OverrideTimeout
             | Event::Tick
@@ -307,7 +307,7 @@ impl EventHandler {
                             Ok(state.repeat(device))
                         } else {
                             // fallthrough on state discrepancy, which happens with spurious events.
-                            Ok(vec![Event::KeyEvent(device.clone(), key_event.clone())])
+                            Ok(vec![Event::Key(device.clone(), key_event.clone())])
                         }
                     }
                     KeyValue::Release => {
@@ -315,7 +315,7 @@ impl EventHandler {
                             Ok(state.release(device))
                         } else {
                             // fallthrough on state discrepancy, which happens with spurious events.
-                            Ok(vec![Event::KeyEvent(device.clone(), key_event.clone())])
+                            Ok(vec![Event::Key(device.clone(), key_event.clone())])
                         }
                     }
                 }
@@ -355,7 +355,7 @@ impl EventHandler {
                         events.push(Event::ByPass(key_event.clone()));
                     } else {
                         // Dispatch the original key after actions
-                        events.push(Event::KeyEvent(device.clone(), key_event.clone()));
+                        events.push(Event::Key(device.clone(), key_event.clone()));
                     }
                 }
 
@@ -370,7 +370,7 @@ impl EventHandler {
     fn flush_timeout_keys(&mut self, device: &Rc<InputDeviceInfo>, events: Vec<Event>) -> Vec<Event> {
         let mut pressed_keys = vec![];
         for event in events.iter() {
-            if let Event::KeyEvent(_, key_event) = event {
+            if let Event::Key(_, key_event) = event {
                 if key_event.value == KeyValue::Press {
                     pressed_keys.push(key_event.key);
                 }
@@ -388,7 +388,7 @@ impl EventHandler {
             let flushed_presses: HashSet<Key> = flushed
                 .iter()
                 .filter_map(|event| match event {
-                    Event::KeyEvent(_, key_event) => {
+                    Event::Key(_, key_event) => {
                         if key_event.value == KeyValue::Press {
                             Some(key_event.key)
                         } else {
@@ -409,7 +409,7 @@ impl EventHandler {
                 .into_iter()
                 .filter(|event| {
                     match event {
-                        Event::KeyEvent(_, key_event) => {
+                        Event::Key(_, key_event) => {
                             // All releases/repeats are untouched.
                             // But presses are removed, if they were also pressed by multi purpose keys.
                             key_event.value != KeyValue::Press || !flushed_presses.contains(&key_event.key)
@@ -420,7 +420,7 @@ impl EventHandler {
                             true
                         }
                         // Cannot be emitted from modmap, so can't come here.
-                        Event::RelativeEvent(..)
+                        Event::Relative(..)
                         | Event::OtherEvents(..)
                         | Event::OverrideTimeout
                         | Event::Tick
@@ -444,7 +444,7 @@ impl EventHandler {
         wmclient: &mut WMClient,
     ) -> Result<Vec<Event>, Box<dyn Error>> {
         match &event {
-            Event::KeyEvent(device, key_event) => {
+            Event::Key(device, key_event) => {
                 let mut events = self.on_modmap_key_event(config, key_event, device, wmclient)?;
 
                 self.maintain_pressed_keys(key_event.key, key_event.value, &mut events);
@@ -455,7 +455,7 @@ impl EventHandler {
 
                 Ok(events)
             }
-            Event::RelativeEvent(device, relative_event) => {
+            Event::Relative(device, relative_event) => {
                 // Can't use `flush_timeout_keys`, because it would also emit the disguised key.
                 let pressed = vec![relative_event.to_disguised_key()];
 
@@ -507,7 +507,7 @@ impl EventHandler {
             }
         }
         // Nothing matched
-        Ok(vec![Event::KeyEvent(device.clone(), key_event.clone())])
+        Ok(vec![Event::Key(device.clone(), key_event.clone())])
     }
 
     fn find_keymap(

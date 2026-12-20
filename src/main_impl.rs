@@ -729,7 +729,7 @@ fn handle_input_events(
         // Devices that repeat keys themselves are left alone.
         if !input_device.emits_repeat() {
             for event in &input_events {
-                if let Event::KeyEvent(device, key_event) = event {
+                if let Event::Key(device, key_event) = event {
                     key_repeater.on_key_event(device, key_event)?;
                 }
             }

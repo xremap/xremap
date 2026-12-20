@@ -156,7 +156,7 @@ impl Combo {
     pub fn to_events(&self, device: Rc<InputDeviceInfo>, phases: KeyPhases) -> Vec<Event> {
         self.to_event_pairs(phases)
             .into_iter()
-            .map(|(key, value)| Event::KeyEvent(device.clone(), KeyEvent::new(key, value)))
+            .map(|(key, value)| Event::Key(device.clone(), KeyEvent::new(key, value)))
             .collect()
     }
 
