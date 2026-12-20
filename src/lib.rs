@@ -31,6 +31,7 @@ mod emit_handler;
 mod event;
 mod event_handler;
 mod ipc_server;
+mod ipc_state;
 mod key_repeater;
 mod main_controller;
 mod main_impl;
