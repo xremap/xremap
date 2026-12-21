@@ -158,32 +158,6 @@ pub enum TypingMethod {
     Unicode,
 }
 
-/// The user's priority order; `keys,compose,unicode` is the default.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MethodList(pub Vec<TypingMethod>);
-
-impl MethodList {
-    /// Parse a comma-separated `--method` value; empty means the default.
-    pub fn parse(words: Vec<TypingMethod>) -> MethodList {
-        if words.is_empty() {
-            return Self::default();
-        }
-        let mut methods = Vec::with_capacity(words.len());
-        for method in words {
-            if !methods.contains(&method) {
-                methods.push(method);
-            }
-        }
-        MethodList(methods)
-    }
-}
-
-impl Default for MethodList {
-    fn default() -> Self {
-        MethodList(vec![TypingMethod::Keys, TypingMethod::Compose, TypingMethod::Unicode])
-    }
-}
-
 /// Clap collects `type` text as words; the wire format is one string, with
 /// words joined by single spaces (matching shell word splitting).
 fn join_text_words<S>(text: &[String], serializer: S) -> Result<S::Ok, S::Error>

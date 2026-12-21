@@ -1,6 +1,6 @@
 use crate::action::Action;
 use crate::action_dispatcher::ActionDispatcher;
-use crate::client_mode::{InjectScope, MethodList};
+use crate::client_mode::{InjectScope, TypingMethod};
 use crate::config::Config;
 use crate::device::InputDeviceInfo;
 use crate::event::Event;
@@ -158,11 +158,11 @@ fn execute_ipc_command(
         IpcCommand::Type {
             layout,
             variant,
-            method,
+            methods,
             text,
         } => {
-            let methods = MethodList::parse(method.unwrap_or_default());
-            let combos: Vec<Combo> = typist.combos(layout.as_deref(), variant.as_deref(), &methods, &text)?;
+            let methods = validate_methods(methods);
+            let combos = typist.combos(layout.as_deref(), variant.as_deref(), &methods, &text)?;
             for combo in &combos {
                 for action in to_actions(combo, KeyPhases::Tap) {
                     if let Some(_) = dispatcher.on_action(action, mainctrl, true)? {
@@ -184,4 +184,22 @@ fn to_actions(combo: &Combo, phases: KeyPhases) -> Vec<Action> {
         .into_iter()
         .map(|key_event| Action::KeyEvent(key_event))
         .collect()
+}
+
+pub fn default_methods() -> Vec<TypingMethod> {
+    vec![TypingMethod::Keys, TypingMethod::Compose, TypingMethod::Unicode]
+}
+
+pub fn validate_methods(words: Option<Vec<TypingMethod>>) -> Vec<TypingMethod> {
+    let words = words.unwrap_or_default();
+    if words.is_empty() {
+        return default_methods();
+    }
+    let mut methods = Vec::new();
+    for method in words {
+        if !methods.contains(&method) {
+            methods.push(method);
+        }
+    }
+    methods
 }

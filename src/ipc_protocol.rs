@@ -152,7 +152,7 @@ pub enum IpcCommand {
         text: String,
         layout: Option<String>,
         variant: Option<String>,
-        method: Option<Vec<TypingMethod>>,
+        methods: Option<Vec<TypingMethod>>,
     },
     Action(Action),
 }
@@ -327,7 +327,7 @@ pub fn prepare_command(line: &str, inject_enabled: bool, config: &Config) -> Ipc
             text,
             layout,
             variant,
-            method,
+            method: methods,
             stdin,
         } => {
             debug_assert!(!stdin);
@@ -342,7 +342,7 @@ pub fn prepare_command(line: &str, inject_enabled: bool, config: &Config) -> Ipc
                 IpcCommand::Type {
                     layout,
                     variant,
-                    method,
+                    methods,
                     text,
                 }
             }
