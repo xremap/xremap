@@ -56,19 +56,28 @@ impl IpcState {
                     Ok(line) => log::debug!("ipc: received {:?} ({} bytes)", line, line.len()),
                     Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
                 }
-                let (command, mut reply) = match line {
+                let (command, reply) = match line {
                     Ok(line) => {
                         prepare_command(&line, handler.current_mode(), self.inject_enabled, config.enable_wheel)
                     }
                     Err(reason) => (None, Reply::Err(reason)),
                 };
-                let mut next_action = None;
-                if let Some(command) = command {
-                    match execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist) {
-                        Ok(action) => next_action = action,
-                        Err(err) => reply = Reply::Err(format!("{err:#}")),
+
+                let (main_action, reply) = match command {
+                    Some(command) => {
+                        assert!(matches!(reply, Reply::Ok));
+                        match execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist) {
+                            Ok(action) => (action, Reply::Ok),
+                            Err(err) => (None, Reply::Err(format!("{err:#}"))),
+                        }
                     }
-                }
+                    None => {
+                        assert!(!matches!(reply, Reply::Ok));
+                        assert!(matches!(reply, Reply::Mode(_) | Reply::Pong | Reply::Err(_)));
+                        (None, reply)
+                    }
+                };
+
                 // Execution errors are command-local. Reply only after the
                 // side effects so the next line observes the updated state.
                 let reply_failed = if let Err(err) = batch.reply(&reply) {
@@ -79,7 +88,7 @@ impl IpcState {
                 };
                 // A disconnected client must not cancel an exit/restart that
                 // its configured key action already requested.
-                if let Some(action) = next_action {
+                if let Some(action) = main_action {
                     return Ok(Some(action));
                 }
                 if reply_failed {
