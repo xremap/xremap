@@ -57,7 +57,7 @@ impl IpcState {
                 }
                 let command = line
                     .and_then(|line| prepare_command(&line, self.inject_enabled, config))
-                    .unwrap_or_else(IpcCommand::IpcErr);
+                    .unwrap_or_else(|err| IpcCommand::Reply(Reply::err(&err.to_string())));
 
                 let (main_action, reply) =
                     execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist)
@@ -91,8 +91,7 @@ fn execute_ipc_command(
     typist: &mut Typist,
 ) -> anyhow::Result<(Option<MainAction>, Reply)> {
     match command {
-        IpcCommand::Ping => Ok((None, Reply::msg("pong"))),
-        IpcCommand::IpcErr(err) => Ok((None, Reply::err(&err))),
+        IpcCommand::Reply(reply) => Ok((None, reply)),
         IpcCommand::GetMode => Ok((None, Reply::msg(handler.current_mode()))),
         IpcCommand::SetMode(mode) => {
             handler.set_mode_external(&mode);

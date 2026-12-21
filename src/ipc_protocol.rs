@@ -138,8 +138,7 @@ pub enum KeyPhases {
 /// EventHandler / ActionDispatcher / MainAction, which the IPC server must not own).
 #[derive(Debug)]
 pub enum IpcCommand {
-    Ping,
-    IpcErr(String),
+    Reply(Reply),
     GetMode,
     SetMode(String),
     SendKey {
@@ -223,7 +222,7 @@ pub fn prepare_command(line: &str, inject_enabled: bool, config: &Config) -> Res
         }
     };
     match request {
-        ClientCommand::Ping => Ok(IpcCommand::Ping),
+        ClientCommand::Ping => Ok(IpcCommand::Reply(Reply::msg("pong"))),
         ClientCommand::GetMode => Ok(IpcCommand::GetMode),
         ClientCommand::SetMode { mode } => {
             if !valid_mode_name(&mode) {
