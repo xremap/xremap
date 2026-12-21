@@ -1,6 +1,7 @@
 use crate::client_mode::{MethodList, TypingMethod};
 use crate::ipc_protocol::Combo;
 use crate::xkbcommon::Keymap;
+use anyhow::bail;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;
 
@@ -52,7 +53,7 @@ impl Typist {
         variant: Option<&str>,
         methods: &MethodList,
         text: &str,
-    ) -> Result<Vec<Combo>, String> {
+    ) -> anyhow::Result<Vec<Combo>> {
         let layout = layout.map(str::to_string).unwrap_or_else(|| self.layout.clone());
         let variant = variant.map(str::to_string).unwrap_or_else(|| self.variant.clone());
         let keymap = self.keymap(&layout, &variant)?;
@@ -69,14 +70,14 @@ impl Typist {
         Ok(combos)
     }
 
-    fn keymap(&mut self, layout: &str, variant: &str) -> Result<&Keymap, String> {
+    fn keymap(&mut self, layout: &str, variant: &str) -> anyhow::Result<&Keymap> {
         let key = (layout.to_string(), variant.to_string());
         if !self.keymaps.contains_key(&key) {
             self.keymaps.insert(key.clone(), Keymap::compile(layout, variant));
         }
         match self.keymaps.get(&key) {
             Some(Some(keymap)) => Ok(keymap),
-            Some(None) => Err(format!("cannot compile XKB keymap for layout '{layout}'")),
+            Some(None) => bail!("cannot compile XKB keymap for layout '{layout}'"),
             _ => unreachable!(),
         }
     }
@@ -84,7 +85,7 @@ impl Typist {
 
 /// Resolve one character by trying the methods in the user's priority
 /// order; the first method that can type it wins.
-fn combo_for(keymap: &Keymap, methods: &MethodList, ch: char) -> Result<Vec<Combo>, String> {
+fn combo_for(keymap: &Keymap, methods: &MethodList, ch: char) -> anyhow::Result<Vec<Combo>> {
     for method in &methods.0 {
         match method {
             TypingMethod::Keys => {
@@ -115,7 +116,7 @@ fn combo_for(keymap: &Keymap, methods: &MethodList, ch: char) -> Result<Vec<Comb
             TypingMethod::Unicode => "unicode",
         })
         .collect();
-    Err(format!("cannot type {ch:?} with methods '{}'", names.join(",")))
+    bail!("cannot type {ch:?} with methods '{}'", names.join(","))
 }
 
 /// `Ctrl+Shift+U`, the hex digits of the codepoint, then Enter.
@@ -305,7 +306,7 @@ pub mod tests {
         // An explicit priority list without unicode cannot type it, and names
         // the methods in the error.
         let methods = MethodList(vec![TypingMethod::Keys, TypingMethod::Compose]);
-        let err = typist.combos(Some("us"), None, &methods, "中").unwrap_err();
+        let err = typist.combos(Some("us"), None, &methods, "中").unwrap_err().to_string();
         assert!(err.contains("cannot type '中' with methods 'keys,compose'"), "{err}");
     }
 }

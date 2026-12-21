@@ -162,9 +162,7 @@ fn execute_ipc_command(
             text,
         } => {
             let methods = MethodList::parse(method.unwrap_or_default());
-            let combos: Vec<Combo> = typist
-                .combos(layout.as_deref(), variant.as_deref(), &methods, &text)
-                .map_err(|errmsg| anyhow!(errmsg))?;
+            let combos: Vec<Combo> = typist.combos(layout.as_deref(), variant.as_deref(), &methods, &text)?;
             for combo in &combos {
                 for action in to_actions(combo, KeyPhases::Tap) {
                     if let Some(_) = dispatcher.on_action(action, mainctrl, true)? {

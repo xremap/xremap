@@ -4,6 +4,7 @@
 
 use crate::client_mode::MethodList;
 use crate::ipc_protocol::Combo;
+use anyhow::bail;
 
 /// This build has no `type` command (see the `ipc-type` feature).
 pub const AVAILABLE: bool = false;
@@ -26,7 +27,7 @@ impl Typist {
         _variant: Option<&str>,
         _methods: &MethodList,
         _text: &str,
-    ) -> Result<Vec<Combo>, String> {
-        Err("type support is not compiled in (build with `--features ipc-type`)".to_string())
+    ) -> anyhow::Result<Vec<Combo>> {
+        bail!("type support is not compiled in (build with `--features ipc-type`)".to_string())
     }
 }
