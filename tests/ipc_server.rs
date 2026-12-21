@@ -169,6 +169,7 @@ pub fn e2e_ipc_main_actions_and_reply_failure() -> anyhow::Result<()> {
         .config_with_ipc(&indoc! {"
             keymap:
                 - remap:
+                    f11: { sleep: 100 }
                     f12: { action: exit }
             ",
         })?
@@ -183,7 +184,7 @@ pub fn e2e_ipc_main_actions_and_reply_failure() -> anyhow::Result<()> {
     // Request exit, then cause reply-failure.
     {
         ctrl.get_ipc_stream()?
-            .write_json(&json! ({"command": "key", "scope": "remap", "combos": ["f12"] }))?;
+            .write_json(&json! ({"command": "key", "scope": "remap", "combos": ["f11", "f12"] }))?;
     }
 
     assert!(containsn(2, &ctrl.wait_for_output()?.stderr, "xremap ipc: failed to write reply: Broken pipe"));
