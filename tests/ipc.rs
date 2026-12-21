@@ -317,7 +317,9 @@ pub fn e2e_ipc_paste() -> anyhow::Result<()> {
     assert_eq!("ok\n", ctrl.ipc_client(vec!["paste", "hello"])?);
 
     // Paste by stdin
-    let stdio = ctrl.ipc_client_with(vec!["paste", "--stdin"], Some("stdin-hello".into()))?;
+    let stdio = ctrl
+        .ipc_client_with(vec!["paste", "--stdin"], Some("stdin-hello".into()))?
+        .wait_for_output()?;
     assert_eq!("ok\n", stdio.stdout);
 
     let stdio = ctrl.kill_for_output()?;

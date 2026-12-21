@@ -42,6 +42,7 @@ pub fn e2e_hello_ipc_type() -> anyhow::Result<()> {
 
     // Invalid method
     ctrl.ipc_client_with(vec!["type", "--method", "bogus", "x"], None)?
+        .wait_for_output()?
         .stderr
         .contains("possible values: keys, compose, unicode");
 
@@ -82,7 +83,9 @@ pub fn e2e_hello_ipc_type() -> anyhow::Result<()> {
     );
 
     // Use stdin
-    let stdio = ctrl.ipc_client_with(vec!["type", "--stdin"], Some("x".into()))?;
+    let stdio = ctrl
+        .ipc_client_with(vec!["type", "--stdin"], Some("x".into()))?
+        .wait_for_output()?;
     assert_eq!("ok\n", stdio.stdout);
 
     assert_events(
