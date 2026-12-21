@@ -94,7 +94,7 @@ impl IpcServer {
         let mut lines = Vec::new();
         while let Some(pos) = buffer.iter().position(|&b| b == b'\n') {
             if pos > MAX_LINE_LEN {
-                lines.push(Err("line too long".to_string()));
+                lines.push(Err(Reply::err("line too long")));
                 return Some(IpcBatch {
                     lines,
                     stream: self.remove_connection(fd),
@@ -109,13 +109,13 @@ impl IpcServer {
                 }
                 Err(_) => {
                     debug!("ipc: received undecodable line: invalid UTF-8");
-                    lines.push(Err("invalid UTF-8".to_string()));
+                    lines.push(Err(Reply::err("invalid UTF-8")));
                 }
             }
         }
 
         let stream = if buffer.len() > MAX_LINE_LEN {
-            lines.push(Err("line too long".to_string()));
+            lines.push(Err(Reply::err("line too long")));
             self.remove_connection(fd)
         } else {
             match stream.try_clone() {
@@ -181,7 +181,7 @@ impl Drop for IpcServer {
 /// The cloned stream keeps the connection usable even when a config reload
 /// replaces the listener.
 pub struct IpcBatch {
-    pub lines: Vec<Result<String, String>>,
+    pub lines: Vec<Result<String, Reply>>,
     stream: UnixStream,
 }
 

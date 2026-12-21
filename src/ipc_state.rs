@@ -52,7 +52,6 @@ impl IpcState {
             };
             for line in std::mem::take(&mut batch.lines) {
                 let command = line
-                    .map_err(|err| Reply::err(&err))
                     .and_then(|line| prepare_command(&line, self.inject_enabled, config))
                     .unwrap_or_else(IpcCommand::Reply);
 
