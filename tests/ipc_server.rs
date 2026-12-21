@@ -1,7 +1,7 @@
 #![cfg(feature = "device-test")]
 
-use crate::common::key_press;
 use crate::common::xremap_controller::XremapController;
+use crate::common::{containsn, key_press};
 use evdev::KeyCode;
 use indoc::indoc;
 use serde_json::json;
@@ -159,4 +159,35 @@ pub fn e2e_ipc_no_line_ending() -> anyhow::Result<()> {
     stream.assert_done()?;
 
     ctrl.kill()
+}
+
+#[test]
+pub fn e2e_ipc_main_actions_and_reply_failure() -> anyhow::Result<()> {
+    let ctrl = XremapController::builder()
+        .ipc_inject(true)
+        .allow_stdio_errors(true)
+        .config_with_ipc(&indoc! {"
+            keymap:
+                - remap:
+                    f11: { sleep: 100 }
+                    f12: { action: exit }
+            ",
+        })?
+        .build()?;
+
+    // Cause reply-failure with no queued main_action.
+    {
+        ctrl.get_ipc_stream()?
+            .write_json(&json! ({"command": "key", "scope": "remap", "combos": ["f11"] }))?;
+    }
+
+    // Request exit, then cause reply-failure.
+    {
+        ctrl.get_ipc_stream()?
+            .write_json(&json! ({"command": "key", "scope": "remap", "combos": ["f11", "f12"] }))?;
+    }
+
+    assert!(containsn(2, &ctrl.wait_for_output()?.stderr, "xremap ipc: failed to write reply: Broken pipe"));
+
+    Ok(())
 }

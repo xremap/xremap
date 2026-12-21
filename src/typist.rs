@@ -1,6 +1,7 @@
-use crate::client_mode::{MethodList, TypingMethod};
+use crate::client_mode::TypingMethod;
 use crate::ipc_protocol::Combo;
 use crate::xkbcommon::Keymap;
+use anyhow::bail;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;
 
@@ -50,9 +51,9 @@ impl Typist {
         &mut self,
         layout: Option<&str>,
         variant: Option<&str>,
-        methods: &MethodList,
+        methods: &Vec<TypingMethod>,
         text: &str,
-    ) -> Result<Vec<Combo>, String> {
+    ) -> anyhow::Result<Vec<Combo>> {
         let layout = layout.map(str::to_string).unwrap_or_else(|| self.layout.clone());
         let variant = variant.map(str::to_string).unwrap_or_else(|| self.variant.clone());
         let keymap = self.keymap(&layout, &variant)?;
@@ -69,14 +70,14 @@ impl Typist {
         Ok(combos)
     }
 
-    fn keymap(&mut self, layout: &str, variant: &str) -> Result<&Keymap, String> {
+    fn keymap(&mut self, layout: &str, variant: &str) -> anyhow::Result<&Keymap> {
         let key = (layout.to_string(), variant.to_string());
         if !self.keymaps.contains_key(&key) {
             self.keymaps.insert(key.clone(), Keymap::compile(layout, variant));
         }
         match self.keymaps.get(&key) {
             Some(Some(keymap)) => Ok(keymap),
-            Some(None) => Err(format!("cannot compile XKB keymap for layout '{layout}'")),
+            Some(None) => bail!("cannot compile XKB keymap for layout '{layout}'"),
             _ => unreachable!(),
         }
     }
@@ -84,8 +85,8 @@ impl Typist {
 
 /// Resolve one character by trying the methods in the user's priority
 /// order; the first method that can type it wins.
-fn combo_for(keymap: &Keymap, methods: &MethodList, ch: char) -> Result<Vec<Combo>, String> {
-    for method in &methods.0 {
+fn combo_for(keymap: &Keymap, methods: &Vec<TypingMethod>, ch: char) -> anyhow::Result<Vec<Combo>> {
+    for method in methods {
         match method {
             TypingMethod::Keys => {
                 if let Some(combo) = keymap.chars.get(&ch) {
@@ -107,7 +108,6 @@ fn combo_for(keymap: &Keymap, methods: &MethodList, ch: char) -> Result<Vec<Comb
     }
     // Nothing in the user's list can type it.
     let names: Vec<&str> = methods
-        .0
         .iter()
         .map(|m| match m {
             TypingMethod::Keys => "keys",
@@ -115,7 +115,7 @@ fn combo_for(keymap: &Keymap, methods: &MethodList, ch: char) -> Result<Vec<Comb
             TypingMethod::Unicode => "unicode",
         })
         .collect();
-    Err(format!("cannot type {ch:?} with methods '{}'", names.join(",")))
+    bail!("cannot type {ch:?} with methods '{}'", names.join(","))
 }
 
 /// `Ctrl+Shift+U`, the hex digits of the codepoint, then Enter.
@@ -147,9 +147,9 @@ fn unicode_combo(keymap: &Keymap, ch: char) -> Option<Vec<Combo>> {
 
 #[cfg(test)]
 pub mod tests {
-    use crate::xkbcommon_compose::tests::compose_available;
-
     use super::*;
+    use crate::ipc_state::default_methods;
+    use crate::xkbcommon_compose::tests::compose_available;
 
     #[test]
     fn custom_compose_outputs_are_rejected() {
@@ -161,10 +161,10 @@ pub mod tests {
         if std::env::var_os("XREMAP_TEST_CUSTOM_COMPOSE").is_some() {
             let mut typist = Typist::new();
             assert!(typist
-                .combos(Some("de"), None, &MethodList(vec![TypingMethod::Keys, TypingMethod::Compose]), "中")
+                .combos(Some("de"), None, &vec![TypingMethod::Keys, TypingMethod::Compose], "中")
                 .is_err());
             assert!(typist
-                .combos(Some("de"), None, &MethodList(vec![TypingMethod::Keys, TypingMethod::Compose]), "字")
+                .combos(Some("de"), None, &vec![TypingMethod::Keys, TypingMethod::Compose], "字")
                 .is_err());
             // Ω also has a direct key on de; inspect the sequence table to
             // verify the custom Compose file was actually loaded.
@@ -205,7 +205,7 @@ pub mod tests {
             return;
         }
         let mut typist = Typist::new();
-        let combos = typist.combos(Some("us"), None, &MethodList::default(), "\n\t").unwrap();
+        let combos = typist.combos(Some("us"), None, &default_methods(), "\n\t").unwrap();
         assert_eq!(combos[0].key, Key::KEY_ENTER);
         assert_eq!(combos[1].key, Key::KEY_TAB);
     }
@@ -217,13 +217,13 @@ pub mod tests {
         }
         let mut typist = Typist::new();
         // `de` has a dead_acute key: `´` then `e` gives `é`.
-        let combos = typist.combos(Some("de"), None, &MethodList::default(), "é").unwrap();
+        let combos = typist.combos(Some("de"), None, &default_methods(), "é").unwrap();
         assert_eq!(combos.len(), 2, "expected a dead-key sequence: {combos:?}");
         // The first combo must be a bare key, the second a bare key too.
         assert!(combos[0].modifiers.is_empty());
 
         // A three-part sequence: dead_circumflex + dead_acute + a = ấ.
-        let combos = typist.combos(Some("de"), None, &MethodList::default(), "ấ").unwrap();
+        let combos = typist.combos(Some("de"), None, &default_methods(), "ấ").unwrap();
         assert_eq!(combos.len(), 3, "expected a three-part sequence: {combos:?}");
     }
 
@@ -234,13 +234,13 @@ pub mod tests {
         }
         let mut typist = Typist::new();
         // Plain `us` has no dead keys, so `é` is not reachable with real keys.
-        let keys_only = MethodList(vec![TypingMethod::Keys, TypingMethod::Compose]);
+        let keys_only = vec![TypingMethod::Keys, TypingMethod::Compose];
         assert!(typist.combos(Some("us"), None, &keys_only, "é").is_err());
         // `us(intl)` does.
         let combos = typist.combos(Some("us"), Some("intl"), &keys_only, "é");
         assert!(combos.is_ok(), "us(intl) should reach é: {combos:?}");
         // With the default priority list the Unicode fallback types it anyway.
-        assert!(typist.combos(Some("us"), None, &MethodList::default(), "é").is_ok());
+        assert!(typist.combos(Some("us"), None, &default_methods(), "é").is_ok());
     }
 
     #[test]
@@ -250,12 +250,12 @@ pub mod tests {
         }
         let mut typist = Typist::new();
         // German umlaut: a single key on de.
-        let combos = typist.combos(Some("de"), None, &MethodList::default(), "ü").unwrap();
+        let combos = typist.combos(Some("de"), None, &default_methods(), "ü").unwrap();
         assert_eq!(combos.len(), 1);
         // Not reachable by keys on us; the default list falls back to Unicode.
-        let keys_only = MethodList(vec![TypingMethod::Keys, TypingMethod::Compose]);
+        let keys_only = vec![TypingMethod::Keys, TypingMethod::Compose];
         assert!(typist.combos(Some("us"), None, &keys_only, "ü").is_err());
-        let combos = typist.combos(Some("us"), None, &MethodList::default(), "ü").unwrap();
+        let combos = typist.combos(Some("us"), None, &default_methods(), "ü").unwrap();
         assert_eq!(combos[0].key, Key::KEY_U);
     }
 
@@ -266,7 +266,7 @@ pub mod tests {
         }
         let mut typist = Typist::new();
         // `ü` exists on `de`, so no Unicode sequence is involved.
-        let combos = typist.combos(Some("de"), None, &MethodList::default(), "ü").unwrap();
+        let combos = typist.combos(Some("de"), None, &default_methods(), "ü").unwrap();
         assert_eq!(combos.len(), 1);
     }
 
@@ -277,20 +277,12 @@ pub mod tests {
         }
         let mut typist = Typist::new();
         let combos = typist
-            .combos(Some("us"), None, &MethodList(vec![TypingMethod::Unicode]), "a")
+            .combos(Some("us"), None, &vec![TypingMethod::Unicode], "a")
             .unwrap();
         // 'a' = U+61: Ctrl+Shift+U, 6, 1, Enter
         assert_eq!(combos.len(), 4);
         assert_eq!(combos[1].key, Key::KEY_6);
         assert_eq!(combos[2].key, Key::KEY_1);
-    }
-
-    #[test]
-    fn method_list_parses_and_deduplicates() {
-        assert_eq!(
-            MethodList::parse(vec![]),
-            MethodList(vec![TypingMethod::Keys, TypingMethod::Compose, TypingMethod::Unicode])
-        );
     }
 
     #[test]
@@ -300,12 +292,12 @@ pub mod tests {
         }
         let mut typist = Typist::new();
         // With the default priority list the Unicode fallback types 中.
-        let combos = typist.combos(Some("us"), None, &MethodList::default(), "a中").unwrap();
+        let combos = typist.combos(Some("us"), None, &default_methods(), "a中").unwrap();
         assert_eq!(combos.len(), 7);
         // An explicit priority list without unicode cannot type it, and names
         // the methods in the error.
-        let methods = MethodList(vec![TypingMethod::Keys, TypingMethod::Compose]);
-        let err = typist.combos(Some("us"), None, &methods, "中").unwrap_err();
+        let methods = vec![TypingMethod::Keys, TypingMethod::Compose];
+        let err = typist.combos(Some("us"), None, &methods, "中").unwrap_err().to_string();
         assert!(err.contains("cannot type '中' with methods 'keys,compose'"), "{err}");
     }
 }

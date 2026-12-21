@@ -1,4 +1,5 @@
 use crate::ipc_protocol::Reply;
+use log::debug;
 use nix::sys::socket::{connect, socket, AddressFamily, SockFlag, SockType, UnixAddr};
 use nix::sys::time::{TimeVal, TimeValLike};
 use std::collections::HashMap;
@@ -74,7 +75,7 @@ impl IpcServer {
         let mut chunk = [0u8; 4096];
         let n = match stream.read(&mut chunk) {
             Ok(0) => {
-                self.drop_connection(fd);
+                self.remove_connection(fd);
                 return None;
             }
             Ok(n) => n,
@@ -83,48 +84,47 @@ impl IpcServer {
             }
             Err(err) => {
                 eprintln!("xremap ipc: connection read failed: {err}");
-                self.drop_connection(fd);
+                self.remove_connection(fd);
                 return None;
             }
         };
-        let reply_stream = match stream.try_clone() {
-            Ok(stream) => stream,
-            Err(err) => {
-                eprintln!("xremap ipc: failed to retain reply stream: {err}");
-                self.drop_connection(fd);
-                return None;
-            }
-        };
-        self.buffers.entry(fd).or_default().extend_from_slice(&chunk[..n]);
-        let buffer = self.buffers.get_mut(&fd).unwrap();
+        let buffer = self.buffers.entry(fd).or_default();
+        buffer.extend_from_slice(&chunk[..n]);
+
         let mut lines = Vec::new();
-        let mut close_after_reply = false;
         while let Some(pos) = buffer.iter().position(|&b| b == b'\n') {
             if pos > MAX_LINE_LEN {
-                lines.push(Err("line too long".to_string()));
-                close_after_reply = true;
+                // As `buffer.len()` is larger than `pos` will it also fail below
                 break;
             }
             let mut line: Vec<u8> = buffer.drain(..=pos).collect();
             line.pop();
-            lines.push(String::from_utf8(line).map_err(|_| "invalid UTF-8".to_string()));
+            match String::from_utf8(line) {
+                Ok(line) => {
+                    debug!("ipc: received {:?} ({} bytes)", line, line.len());
+                    lines.push(Ok(line));
+                }
+                Err(_) => {
+                    debug!("ipc: received undecodable line: invalid UTF-8");
+                    lines.push(Err(Reply::err("invalid UTF-8")));
+                }
+            }
         }
-        if !close_after_reply && buffer.len() > MAX_LINE_LEN {
-            lines.push(Err("line too long".to_string()));
-            close_after_reply = true;
-        }
-        if close_after_reply {
-            self.drop_connection(fd);
-        }
-        if lines.is_empty() {
-            None
+
+        let stream = if buffer.len() > MAX_LINE_LEN {
+            lines.push(Err(Reply::err("line too long")));
+            self.remove_connection(fd)
         } else {
-            Some(IpcBatch {
-                lines,
-                stream: reply_stream,
-                close_after_reply,
-            })
-        }
+            match stream.try_clone() {
+                Ok(stream) => stream,
+                Err(err) => {
+                    eprintln!("xremap ipc: failed to retain reply stream: {err}");
+                    self.remove_connection(fd);
+                    return None;
+                }
+            }
+        };
+        Some(IpcBatch { lines, stream })
     }
 
     fn accept(&mut self) {
@@ -157,9 +157,9 @@ impl IpcServer {
         }
     }
 
-    fn drop_connection(&mut self, fd: RawFd) {
-        self.connections.remove(&fd);
+    fn remove_connection(&mut self, fd: RawFd) -> UnixStream {
         self.buffers.remove(&fd);
+        self.connections.remove(&fd).unwrap()
     }
 }
 
@@ -178,27 +178,18 @@ impl Drop for IpcServer {
 /// The cloned stream keeps the connection usable even when a config reload
 /// replaces the listener.
 pub struct IpcBatch {
-    pub lines: Vec<Result<String, String>>,
+    pub lines: Vec<Result<String, Reply>>,
     stream: UnixStream,
-    close_after_reply: bool,
 }
 
 impl IpcBatch {
     pub fn reply(&mut self, reply: &Reply) -> std::io::Result<()> {
-        let result = self.stream.write_all(reply.encode().as_bytes());
+        let result = self.stream.write_all(reply.as_bytes());
         if result.is_err() {
             // Do not leave a partially written reply on a reusable connection.
             let _ = self.stream.shutdown(std::net::Shutdown::Both);
         }
         result
-    }
-}
-
-impl Drop for IpcBatch {
-    fn drop(&mut self) {
-        if self.close_after_reply {
-            let _ = self.stream.shutdown(std::net::Shutdown::Both);
-        }
     }
 }
 

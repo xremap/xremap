@@ -1,9 +1,9 @@
 use crate::action::Action;
 use crate::action_dispatcher::ActionDispatcher;
-use crate::client_mode::{InjectScope, MethodList};
+use crate::client_mode::{InjectScope, TypingMethod};
 use crate::config::Config;
 use crate::device::InputDeviceInfo;
-use crate::event::{Event, KeyEvent, KeyValue};
+use crate::event::Event;
 use crate::event_handler::EventHandler;
 use crate::ipc_protocol::{prepare_command, Combo, IpcCommand, KeyPhases, Reply};
 use crate::ipc_server::IpcServer;
@@ -15,9 +15,6 @@ use std::os::fd::RawFd;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-/// Simulated source device for injected keys that do not name one.
-const IPC_DEFAULT_DEVICE: &str = "xremap-ipc";
-
 /// Runtime state of the IPC server.
 pub struct IpcState {
     pub server: IpcServer,
@@ -25,17 +22,25 @@ pub struct IpcState {
     inject_enabled: bool,
     /// Resolves text to key combos for the `type` command.
     typist: Typist,
+    /// Default device, if user doesn't specify a custom name.
+    device: Rc<InputDeviceInfo>,
 }
 
 impl IpcState {
     pub fn new(config: &Config) -> anyhow::Result<Option<IpcState>> {
         let Some(ipc) = &config.ipc else { return Ok(None) };
-        let server = IpcServer::new(&ipc.socket)
-            .with_context(|| format!("Failed to start IPC server on {}", ipc.socket.display()))?;
         Ok(Some(IpcState {
-            server,
+            server: IpcServer::new(&ipc.socket)
+                .with_context(|| format!("Failed to start IPC server on {}", ipc.socket.display()))?,
             inject_enabled: ipc.inject,
             typist: Typist::new(),
+            device: Rc::new(InputDeviceInfo {
+                // Simulated device name for injected keys that do not name one.
+                name: "xremap-ipc".to_string(),
+                path: PathBuf::from("ipc"),
+                product: 0,
+                vendor: 0,
+            }),
         }))
     }
 
@@ -46,49 +51,37 @@ impl IpcState {
         dispatcher: &mut ActionDispatcher,
         config: &Config,
         mainctrl: &mut MainController,
-    ) -> anyhow::Result<Option<MainAction>> {
+    ) -> Option<MainAction> {
         for fd in readable_fds {
             let Some(mut batch) = self.server.handle_readable(*fd) else {
                 continue;
             };
             for line in std::mem::take(&mut batch.lines) {
-                match &line {
-                    Ok(line) => log::debug!("ipc: received {:?} ({} bytes)", line, line.len()),
-                    Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
-                }
-                let (command, mut reply) = match line {
-                    Ok(line) => {
-                        prepare_command(&line, handler.current_mode(), self.inject_enabled, config.enable_wheel)
-                    }
-                    Err(reason) => (None, Reply::Err(reason)),
+                let command = match line {
+                    Ok(line) => prepare_command(&line, self.inject_enabled, config),
+                    Err(reply) => reply.into(),
                 };
-                let mut next_action = None;
-                if let Some(command) = command {
-                    match execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist) {
-                        Ok(action) => next_action = action,
-                        Err(err) => reply = Reply::Err(format!("{err:#}")),
-                    }
-                }
+
+                let (main_action, reply) =
+                    execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist, &self.device)
+                        .unwrap_or_else(|err| (None, Reply::err(&err.to_string())));
+
                 // Execution errors are command-local. Reply only after the
                 // side effects so the next line observes the updated state.
-                let reply_failed = if let Err(err) = batch.reply(&reply) {
+                if let Err(err) = batch.reply(&reply) {
                     eprintln!("xremap ipc: failed to write reply: {err}");
-                    true
-                } else {
-                    false
+                    // Ignore the rest of the lines, and handle the remaining
+                    // `readable_fds` later. `main_action` may or may not be set.
+                    return main_action;
                 };
-                // A disconnected client must not cancel an exit/restart that
-                // its configured key action already requested.
-                if let Some(action) = next_action {
-                    return Ok(Some(action));
-                }
-                if reply_failed {
-                    break;
+
+                if main_action.is_some() {
+                    return main_action;
                 }
             }
         }
 
-        Ok(None)
+        None
     }
 }
 
@@ -99,136 +92,114 @@ fn execute_ipc_command(
     dispatcher: &mut ActionDispatcher,
     mainctrl: &mut MainController,
     typist: &mut Typist,
-) -> anyhow::Result<Option<MainAction>> {
+    default_device: &Rc<InputDeviceInfo>,
+) -> anyhow::Result<(Option<MainAction>, Reply)> {
     match command {
+        IpcCommand::Reply(reply) => Ok((None, reply)),
+        IpcCommand::GetMode => Ok((None, Reply::msg(handler.current_mode()))),
         IpcCommand::SetMode(mode) => {
             handler.set_mode_external(&mode);
-            Ok(None)
+            Ok((None, Reply::ok()))
         }
         IpcCommand::SendKey {
             scope,
             device,
             combos,
             phases,
-        } => apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl),
-        IpcCommand::Paste { text, paste, restore } => apply_paste(&text, &paste, restore, dispatcher, mainctrl),
+        } => {
+            match scope {
+                // Raw: no rule applies, emit straight through the output device.
+                InjectScope::Raw => {
+                    for combo in &combos {
+                        for action in to_actions(combo, phases) {
+                            if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
+                                return Ok((Some(main_action), Reply::ok()));
+                            }
+                        }
+                    }
+                    Ok((None, Reply::ok()))
+                }
+                // Remap: feed the events through the normal pipeline, with the
+                // synthetic device identity so `device:` conditions can match them.
+                // Injecting through `on_events` keeps the IPC decoupled from
+                // EventHandler internals.
+                InjectScope::Remap => {
+                    let device = device
+                        .map(|name| {
+                            Rc::new(InputDeviceInfo {
+                                name,
+                                path: PathBuf::from("ipc"),
+                                product: 0,
+                                vendor: 0,
+                            })
+                        })
+                        .unwrap_or_else(|| default_device.clone());
+                    let mut events = Vec::new();
+                    for combo in combos {
+                        events.extend(
+                            combo
+                                .to_events(phases)
+                                .into_iter()
+                                .map(|key_event| Event::Key(device.clone(), key_event)),
+                        );
+                    }
+                    let actions = handler
+                        .on_events(events, config, &mut mainctrl.wmclient, &mainctrl.timeout_manager)
+                        .map_err(|err| anyhow!("EventHandler failed: {err:?}"))?;
+                    for action in actions {
+                        if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
+                            return Ok((Some(main_action), Reply::ok()));
+                        }
+                    }
+                    Ok((None, Reply::ok()))
+                }
+            }
+        }
         IpcCommand::Type {
             layout,
             variant,
-            method,
+            methods,
             text,
         } => {
-            let methods = MethodList::parse(method.unwrap_or_default());
-            let combos: Vec<Combo> = typist
-                .combos(layout.as_deref(), variant.as_deref(), &methods, &text)
-                .map_err(|errmsg| anyhow!(errmsg))?;
-            apply_send_key(InjectScope::Raw, &None, &combos, KeyPhases::Tap, handler, dispatcher, config, mainctrl)
-        }
-        IpcCommand::Action(action) => dispatcher.on_action(action, mainctrl, true),
-    }
-}
-
-fn apply_send_key(
-    scope: InjectScope,
-    device: &Option<String>,
-    combos: &[Combo],
-    phases: KeyPhases,
-    handler: &mut EventHandler,
-    dispatcher: &mut ActionDispatcher,
-    config: &Config,
-    mainctrl: &mut MainController,
-) -> anyhow::Result<Option<MainAction>> {
-    match scope {
-        // Raw: no rule applies, emit straight through the output device.
-        InjectScope::Raw => {
-            for combo in combos {
-                for action in to_actions(combo, phases) {
-                    if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
-                        return Ok(Some(main_action));
+            let methods = validate_methods(methods);
+            let combos = typist.combos(layout.as_deref(), variant.as_deref(), &methods, &text)?;
+            for combo in &combos {
+                for action in to_actions(combo, KeyPhases::Tap) {
+                    if let Some(_) = dispatcher.on_action(action, mainctrl, true)? {
+                        unreachable!();
                     }
                 }
             }
-            Ok(None)
+            Ok((None, Reply::ok()))
         }
-        // Remap: feed the events through the normal pipeline, with the
-        // synthetic device identity so `device:` conditions can match them.
-        // Injecting through `on_events` keeps the IPC decoupled from
-        // EventHandler internals.
-        InjectScope::Remap => {
-            let device = Rc::new(InputDeviceInfo {
-                name: device.clone().unwrap_or_else(|| IPC_DEFAULT_DEVICE.to_string()),
-                path: PathBuf::from("ipc"),
-                product: 0,
-                vendor: 0,
-            });
-            let mut events = Vec::new();
-            for combo in combos {
-                events.extend(
-                    to_events(combo, phases)
-                        .into_iter()
-                        .map(|key_event| Event::Key(device.clone(), key_event)),
-                );
-            }
-            let actions = handler
-                .on_events(events, config, &mut mainctrl.wmclient, &mainctrl.timeout_manager)
-                .map_err(|err| anyhow!("EventHandler failed: {err:?}"))?;
-            for action in actions {
-                if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
-                    return Ok(Some(main_action));
-                }
-            }
-            Ok(None)
-        }
+        IpcCommand::Action(action) => Ok((dispatcher.on_action(action, mainctrl, true)?, Reply::ok())),
     }
-}
-
-/// Write text to the clipboard and send the paste combo. Typing arbitrary
-/// Unicode through applications that do not implement the `Ctrl+Shift+U`
-/// input convention.
-fn apply_paste(
-    text: &str,
-    paste: &Combo,
-    restore: bool,
-    dispatcher: &mut ActionDispatcher,
-    mainctrl: &mut MainController,
-) -> anyhow::Result<Option<MainAction>> {
-    // Save the previous clipboard first: writing the new text destroys it, and
-    // reading it back later would return the text we just wrote.
-    let previous = restore.then(crate::clipboard::read).flatten();
-    crate::clipboard::write(text).map_err(|err| anyhow!("failed to write clipboard: {err}"))?;
-    for action in to_actions(paste, KeyPhases::Tap) {
-        if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
-            return Ok(Some(main_action));
-        }
-    }
-    if let Some(previous) = previous {
-        crate::clipboard::restore_later(previous, std::time::Duration::from_millis(500));
-    }
-    Ok(None)
 }
 
 /// Modifier presses, key press/release, modifier releases in reverse order.
 /// `down`/`up` select which halves are produced (keydown/keyup commands).
 fn to_actions(combo: &Combo, phases: KeyPhases) -> Vec<Action> {
-    to_events(combo, phases)
+    combo
+        .to_events(phases)
         .into_iter()
         .map(|key_event| Action::KeyEvent(key_event))
         .collect()
 }
 
-fn to_events(combo: &Combo, phases: KeyPhases) -> Vec<KeyEvent> {
-    let mut pairs = Vec::with_capacity(combo.modifiers.len() * 2 + 2);
-    if phases == KeyPhases::Tap || phases == KeyPhases::Down {
-        for modifier in &combo.modifiers {
-            pairs.push(KeyEvent::new(*modifier, KeyValue::Press));
-        }
-        pairs.push(KeyEvent::new(combo.key, KeyValue::Press));
+pub fn default_methods() -> Vec<TypingMethod> {
+    vec![TypingMethod::Keys, TypingMethod::Compose, TypingMethod::Unicode]
+}
+
+pub fn validate_methods(words: Option<Vec<TypingMethod>>) -> Vec<TypingMethod> {
+    let words = words.unwrap_or_default();
+    if words.is_empty() {
+        return default_methods();
     }
-    if phases == KeyPhases::Tap || phases == KeyPhases::Up {
-        pairs.push(KeyEvent::new(combo.key, KeyValue::Release));
-        for modifier in combo.modifiers.iter().rev() {
-            pairs.push(KeyEvent::new(*modifier, KeyValue::Release));
+    let mut methods = Vec::new();
+    for method in words {
+        if !methods.contains(&method) {
+            methods.push(method);
         }
     }
-    pairs
+    methods
 }

@@ -3,8 +3,9 @@ use crate::client_mode::{ClientCommand, InjectScope, TypingMethod};
 use crate::config::key::parse_key;
 use crate::config::key_aliases::pre_load_key_aliases;
 use crate::config::key_combo::parse_modifier_alias;
-use crate::config::ConfigFiletype;
-use crate::event::RelativeEvent;
+use crate::config::{Config, ConfigFiletype};
+use crate::event::{KeyEvent, RelativeEvent};
+use crate::KeyValue;
 use evdev::{KeyCode as Key, RelativeAxisCode};
 use std::time::Duration;
 
@@ -99,6 +100,27 @@ impl Combo {
         };
         Ok(vec![Combo::parse(base)?; repeat])
     }
+
+    pub fn tap(&self) -> Vec<KeyEvent> {
+        self.to_events(KeyPhases::Tap)
+    }
+
+    pub fn to_events(&self, phases: KeyPhases) -> Vec<KeyEvent> {
+        let mut pairs = Vec::with_capacity(self.modifiers.len() * 2 + 2);
+        if phases == KeyPhases::Tap || phases == KeyPhases::Down {
+            for modifier in &self.modifiers {
+                pairs.push(KeyEvent::new(*modifier, KeyValue::Press));
+            }
+            pairs.push(KeyEvent::new(self.key, KeyValue::Press));
+        }
+        if phases == KeyPhases::Tap || phases == KeyPhases::Up {
+            pairs.push(KeyEvent::new(self.key, KeyValue::Release));
+            for modifier in self.modifiers.iter().rev() {
+                pairs.push(KeyEvent::new(*modifier, KeyValue::Release));
+            }
+        }
+        pairs
+    }
 }
 
 /// Which halves of the press/release cycle a `key`-family command emits.
@@ -116,6 +138,8 @@ pub enum KeyPhases {
 /// EventHandler / ActionDispatcher / MainAction, which the IPC server must not own).
 #[derive(Debug)]
 pub enum IpcCommand {
+    Reply(Reply),
+    GetMode,
     SetMode(String),
     SendKey {
         scope: InjectScope,
@@ -124,42 +148,37 @@ pub enum IpcCommand {
         combos: Vec<Combo>,
         phases: KeyPhases,
     },
-    /// Put text on the clipboard and send a paste combo.
-    Paste {
-        text: String,
-        paste: Combo,
-        /// Restore the previous clipboard contents afterwards.
-        restore: bool,
-    },
     Type {
         text: String,
         layout: Option<String>,
         variant: Option<String>,
-        method: Option<Vec<TypingMethod>>,
+        methods: Option<Vec<TypingMethod>>,
     },
     Action(Action),
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Reply {
-    Ok,
-    Mode(String),
-    Pong,
-    Err(String),
-}
+pub struct Reply(String);
 
 impl Reply {
-    pub fn encode(&self) -> String {
-        match self {
-            Reply::Ok => "ok\n".to_string(),
-            // Config/keymap modes need not satisfy the IPC set-mode syntax.
-            // The mode name is the whole reply; clients tell replies apart by
-            // order, and a failure is any line starting with `err`.
-            Reply::Mode(mode) => format!("{}\n", escape_reply_text(mode)),
-            Reply::Pong => "pong\n".to_string(),
-            // Errors may come from multiline config/parser diagnostics.
-            Reply::Err(reason) => format!("err {}\n", escape_reply_text(reason)),
-        }
+    pub fn ok() -> Self {
+        Self("ok\n".to_string())
+    }
+    // Mode and errors may come from multiline config/parser diagnostics.
+    pub fn msg(msg: &str) -> Self {
+        Self(format!("{}\n", escape_reply_text(msg)))
+    }
+    pub fn err(err: &str) -> Self {
+        Self(format!("err {}\n", escape_reply_text(&err)))
+    }
+    pub fn as_bytes(&self) -> &[u8] {
+        self.0.as_bytes()
+    }
+}
+
+impl Into<IpcCommand> for Reply {
+    fn into(self) -> IpcCommand {
+        IpcCommand::Reply(self)
     }
 }
 
@@ -178,29 +197,20 @@ fn valid_mode_name(mode: &str) -> bool {
 
 /// The part of a serde_json error after the line/column suffix; requests are
 /// always single lines, so those positions carry no information.
-fn describe_parse_error(err: serde_json::Error) -> String {
+fn describe_parse_error(err: serde_json::Error) -> Reply {
     let message = err.to_string();
     match message.find(" at line ") {
-        Some(pos) => message[..pos].to_string(),
-        None => message,
+        Some(pos) => Reply::err(&message[..pos]),
+        None => Reply::err(&message),
     }
-}
-
-fn injection_disabled() -> (Option<IpcCommand>, Reply) {
-    (None, Reply::Err("injection disabled".into()))
 }
 
 /// Pure command handling, testable without a socket.
 /// Returns the command to apply in the main loop (if any) and the reply.
-pub fn prepare_command(
-    line: &str,
-    current_mode: &str,
-    inject_enabled: bool,
-    enable_wheel: bool,
-) -> (Option<IpcCommand>, Reply) {
-    let request: ClientCommand = match serde_json::from_str(line) {
+pub fn prepare_command(line: &str, inject_enabled: bool, config: &Config) -> IpcCommand {
+    let request = match serde_json::from_str::<ClientCommand>(line) {
         Ok(request) => request,
-        Err(err) => return (None, Reply::Err(describe_parse_error(err))),
+        Err(err) => return describe_parse_error(err).into(),
     };
     // Check permission
     match &request {
@@ -216,119 +226,127 @@ pub fn prepare_command(
         | ClientCommand::Paste { .. }
         | ClientCommand::Type { .. } => {
             if !inject_enabled {
-                return injection_disabled();
+                return Reply::err("injection disabled").into();
             }
         }
     };
     match request {
-        ClientCommand::Ping => (None, Reply::Pong),
-        ClientCommand::GetMode => (None, Reply::Mode(current_mode.to_string())),
+        ClientCommand::Ping => Reply::msg("pong").into(),
+        ClientCommand::GetMode => IpcCommand::GetMode,
         ClientCommand::SetMode { mode } => {
-            if !valid_mode_name(&mode) {
-                return (None, Reply::Err("invalid mode name".to_string()));
-            }
-            (Some(IpcCommand::SetMode(mode)), Reply::Ok)
-        }
-        ClientCommand::Key { scope, device, combos } => {
-            match parse_key_request(scope, device, &combos, KeyPhases::Tap) {
-                Ok(command) => (Some(command), Reply::Ok),
-                Err(reason) => (None, Reply::Err(reason)),
+            if valid_mode_name(&mode) {
+                IpcCommand::SetMode(mode)
+            } else {
+                Reply::err("invalid mode name").into()
             }
         }
-        ClientCommand::Keydown { scope, device, combos } => {
-            match parse_key_request(scope, device, &combos, KeyPhases::Down) {
-                Ok(command) => (Some(command), Reply::Ok),
-                Err(reason) => (None, Reply::Err(reason)),
-            }
-        }
-        ClientCommand::Keyup { scope, device, combos } => {
-            match parse_key_request(scope, device, &combos, KeyPhases::Up) {
-                Ok(command) => (Some(command), Reply::Ok),
-                Err(reason) => (None, Reply::Err(reason)),
-            }
-        }
+        ClientCommand::Key { scope, device, combos } => parse_key_request(scope, device, &combos, KeyPhases::Tap),
+        ClientCommand::Keydown { scope, device, combos } => parse_key_request(scope, device, &combos, KeyPhases::Down),
+        ClientCommand::Keyup { scope, device, combos } => parse_key_request(scope, device, &combos, KeyPhases::Up),
         ClientCommand::Sleep { milliseconds } => {
-            if !(1..=MAX_SLEEP_MS).contains(&milliseconds) {
-                return (None, Reply::Err(format!("sleep takes 1..={MAX_SLEEP_MS} milliseconds")));
+            if (1..=MAX_SLEEP_MS).contains(&milliseconds) {
+                IpcCommand::Action(Action::Delay(Duration::from_millis(milliseconds)))
+            } else {
+                Reply::err(&format!("sleep takes 1..={MAX_SLEEP_MS} milliseconds")).into()
             }
-            (Some(IpcCommand::Action(Action::Delay(Duration::from_millis(milliseconds)))), Reply::Ok)
         }
-        ClientCommand::Click { buttons } => match parse_click_request(&buttons) {
-            Ok(command) => (Some(command), Reply::Ok),
-            Err(reason) => (None, Reply::Err(reason)),
-        },
+        ClientCommand::Click { buttons } => {
+            if buttons.is_empty() {
+                return Reply::err("click requires a button (left/middle/right)").into();
+            }
+            let mut combos = Vec::with_capacity(buttons.len());
+            for button in buttons {
+                let key = match button.as_str() {
+                    "left" | "1" => Key::BTN_LEFT,
+                    "middle" | "2" => Key::BTN_MIDDLE,
+                    "right" | "3" => Key::BTN_RIGHT,
+                    _ => return Reply::err(&format!("unknown button: {button} (left/middle/right)")).into(),
+                };
+                combos.push(Combo { modifiers: vec![], key });
+            }
+            IpcCommand::SendKey {
+                scope: InjectScope::Raw,
+                device: None,
+                combos,
+                phases: KeyPhases::Tap,
+            }
+        }
         ClientCommand::Wheel { amount } => {
             // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
             // axis, and emitting an unregistered axis is silently dropped by
             // the kernel. Fail loudly instead of replying `ok` for no effect.
-            if !enable_wheel {
-                return (
-                    None,
-                    Reply::Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into()),
-                );
-            }
-            (
-                Some(IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(
+            if config.enable_wheel {
+                IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(
                     RelativeAxisCode::REL_WHEEL.0,
                     amount,
-                )))),
-                Reply::Ok,
-            )
+                )))
+            } else {
+                Reply::err("wheel events are disabled (set `enable_wheel: true` to inject them)").into()
+            }
         }
         ClientCommand::Hwheel { amount } => {
-            if !enable_wheel {
-                return (
-                    None,
-                    Reply::Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into()),
-                );
-            }
-            (
-                Some(IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(
+            if config.enable_wheel {
+                IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(
                     RelativeAxisCode::REL_HWHEEL.0,
                     amount,
-                )))),
-                Reply::Ok,
-            )
+                )))
+            } else {
+                Reply::err("wheel events are disabled (set `enable_wheel: true` to inject them)").into()
+            }
         }
-        ClientCommand::Mousemove { x, y } => (
-            Some(IpcCommand::Action(Action::MouseMovementEventCollection(vec![
-                RelativeEvent::new_with(RelativeAxisCode::REL_X.0, x),
-                RelativeEvent::new_with(RelativeAxisCode::REL_Y.0, y),
-            ]))),
-            Reply::Ok,
-        ),
+        ClientCommand::Mousemove { x, y } => IpcCommand::Action(Action::MouseMovementEventCollection(vec![
+            RelativeEvent::new_with(RelativeAxisCode::REL_X.0, x),
+            RelativeEvent::new_with(RelativeAxisCode::REL_Y.0, y),
+        ])),
         ClientCommand::Paste {
             text,
             paste,
             restore,
-            stdin: _,
+            stdin,
         } => {
+            debug_assert!(!stdin);
             let text = text.join(" ");
             if text.is_empty() {
-                return (None, Reply::Err("paste requires text".into()));
+                return Reply::err("paste requires text").into();
             }
-            let parsed = match paste.as_deref() {
-                None => Ok(Combo {
+            let combo = match paste.as_deref() {
+                None => Combo {
                     modifiers: vec![Key::KEY_LEFTCTRL],
                     key: Key::KEY_V,
-                }),
-                Some(combo) => Combo::parse(combo).map_err(|err| format!("invalid paste combo: {err}")),
+                },
+                Some(combo) => match Combo::parse(combo) {
+                    Ok(combo) => combo,
+                    Err(err) => {
+                        return Reply::err(&format!("invalid paste combo: {err}")).into();
+                    }
+                },
             };
-            match parsed {
-                Ok(paste) => (Some(IpcCommand::Paste { text, paste, restore }), Reply::Ok),
-                Err(reason) => (None, Reply::Err(reason)),
-            }
+            IpcCommand::Action(Action::Paste { text, combo, restore })
         }
         ClientCommand::Type {
             text,
             layout,
             variant,
-            method,
-            stdin: _,
-        } => match parse_type_request(text, layout, variant, method) {
-            Ok(command) => (Some(command), Reply::Ok),
-            Err(reason) => (None, Reply::Err(reason)),
-        },
+            method: methods,
+            stdin,
+        } => {
+            debug_assert!(!stdin);
+            let text = text.join(" ");
+            if !crate::typist::AVAILABLE {
+                Reply::err("type support is not compiled in (build with `--features ipc-type`)").into()
+            } else if text.is_empty() {
+                Reply::err("type requires text").into()
+            } else if text.chars().count() > MAX_TYPE_CHARS {
+                Reply::err(&format!("text too long (max {MAX_TYPE_CHARS} characters)")).into()
+            } else {
+                IpcCommand::Type {
+                    layout,
+                    variant,
+                    methods,
+                    text,
+                }
+            }
+        }
     }
 }
 
@@ -338,76 +356,29 @@ fn parse_key_request(
     device: Option<String>,
     combos: &[String],
     phases: KeyPhases,
-) -> Result<IpcCommand, String> {
+) -> IpcCommand {
     if combos.is_empty() {
-        return Err("missing combos".to_string());
+        return Reply::err("missing combos").into();
     }
     if let Some(device) = &device {
         if device.len() > MAX_MODE_LEN {
-            return Err("device name too long".to_string());
+            return Reply::err("device name too long").into();
         }
     }
     let mut parsed = Vec::new();
     for combo in combos {
-        parsed.extend(Combo::parse_with_repeat(combo)?);
+        match Combo::parse_with_repeat(combo) {
+            Ok(combos) => parsed.extend(combos),
+            Err(err) => return Reply::err(&err).into(),
+        };
     }
     if parsed.len() > MAX_COMBOS {
-        return Err(format!("too many combos (max {MAX_COMBOS})"));
+        return Reply::err(&format!("too many combos (max {MAX_COMBOS})")).into();
     }
-    Ok(IpcCommand::SendKey {
+    IpcCommand::SendKey {
         scope: scope.unwrap_or(InjectScope::Raw),
         device,
         combos: parsed,
         phases,
-    })
-}
-
-/// `click` — button names map to the evdev BTN_* keys, so the command is a
-/// plain raw `key` tap and reuses the SendKey execution path.
-fn parse_click_request(buttons: &[String]) -> Result<IpcCommand, String> {
-    if buttons.is_empty() {
-        return Err("click requires a button (left/middle/right)".to_string());
     }
-    let mut combos = Vec::with_capacity(buttons.len());
-    for button in buttons {
-        let key = match button.as_str() {
-            "left" | "1" => Key::BTN_LEFT,
-            "middle" | "2" => Key::BTN_MIDDLE,
-            "right" | "3" => Key::BTN_RIGHT,
-            _ => return Err(format!("unknown button: {button} (left/middle/right)")),
-        };
-        combos.push(Combo { modifiers: vec![], key });
-    }
-    Ok(IpcCommand::SendKey {
-        scope: InjectScope::Raw,
-        device: None,
-        combos,
-        phases: KeyPhases::Tap,
-    })
-}
-
-/// `type` — resolve text to combos with the typist. All fields arrive
-/// validated by serde; the domain checks live here.
-fn parse_type_request(
-    text: Vec<String>,
-    layout: Option<String>,
-    variant: Option<String>,
-    method: Option<Vec<TypingMethod>>,
-) -> Result<IpcCommand, String> {
-    if !crate::typist::AVAILABLE {
-        return Err("type support is not compiled in (build with `--features ipc-type`)".to_string());
-    }
-    let text = text.join(" ");
-    if text.is_empty() {
-        return Err("type requires text".to_string());
-    }
-    if text.chars().count() > MAX_TYPE_CHARS {
-        return Err(format!("text too long (max {MAX_TYPE_CHARS} characters)"));
-    }
-    Ok(IpcCommand::Type {
-        layout,
-        variant,
-        method,
-        text,
-    })
 }

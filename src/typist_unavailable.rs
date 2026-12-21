@@ -2,8 +2,9 @@
 //! is not compiled in instead of linking libxkbcommon. The other IPC commands
 //! are unaffected.
 
-use crate::client_mode::MethodList;
+use crate::client_mode::TypingMethod;
 use crate::ipc_protocol::Combo;
+use anyhow::bail;
 
 /// This build has no `type` command (see the `ipc-type` feature).
 pub const AVAILABLE: bool = false;
@@ -24,9 +25,9 @@ impl Typist {
         &mut self,
         _layout: Option<&str>,
         _variant: Option<&str>,
-        _methods: &MethodList,
+        _methods: &Vec<TypingMethod>,
         _text: &str,
-    ) -> Result<Vec<Combo>, String> {
-        Err("type support is not compiled in (build with `--features ipc-type`)".to_string())
+    ) -> anyhow::Result<Vec<Combo>> {
+        bail!("type support is not compiled in (build with `--features ipc-type`)".to_string())
     }
 }

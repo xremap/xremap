@@ -95,6 +95,18 @@ impl ActionDispatcher {
                 let windows = mainctrl.wmclient.window_list()?;
                 print_windows(windows)?;
             }
+            Action::Paste { text, combo, restore } => {
+                // Save the previous clipboard first: writing the new text destroys it, and
+                // reading it back later would return the text we just wrote.
+                let previous = restore.then(crate::clipboard::read).flatten();
+                crate::clipboard::write(&text).map_err(|err| anyhow::anyhow!("failed to write clipboard: {err}"))?;
+                for key_event in combo.tap() {
+                    self.on_key_event(key_event)?;
+                }
+                if let Some(previous) = previous {
+                    crate::clipboard::restore_later(previous, std::time::Duration::from_millis(500));
+                }
+            }
         }
 
         Ok(())
