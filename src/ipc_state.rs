@@ -56,26 +56,17 @@ impl IpcState {
                     Ok(line) => log::debug!("ipc: received {:?} ({} bytes)", line, line.len()),
                     Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
                 }
-                let (command, reply) = match line {
+                let command = match line {
                     Ok(line) => prepare_command(&line, self.inject_enabled, config.enable_wheel)
-                        .unwrap_or_else(|err| (None, Reply::Err(err))),
-                    Err(reason) => (None, Reply::Err(reason)),
+                        .unwrap_or_else(|err| IpcCommand::IpcErr(err)),
+                    Err(err) => IpcCommand::IpcErr(err),
                 };
 
-                let (main_action, reply) = match command {
-                    Some(command) => {
-                        assert!(matches!(reply, Reply::Ok));
-                        match execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist) {
-                            Ok(action) => action,
-                            Err(err) => (None, Reply::Err(format!("{err:#}"))),
-                        }
-                    }
-                    None => {
-                        assert!(!matches!(reply, Reply::Ok));
-                        assert!(matches!(reply, Reply::Mode(_) | Reply::Pong | Reply::Err(_)));
-                        (None, reply)
-                    }
-                };
+                let (main_action, reply) =
+                    match execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist) {
+                        Ok(action) => action,
+                        Err(err) => (None, Reply::Err(format!("{err:#}"))),
+                    };
 
                 // Execution errors are command-local. Reply only after the
                 // side effects so the next line observes the updated state.
@@ -110,6 +101,7 @@ fn execute_ipc_command(
 ) -> anyhow::Result<(Option<MainAction>, Reply)> {
     match command {
         IpcCommand::Ping => Ok((None, Reply::Pong)),
+        IpcCommand::IpcErr(err) => Ok((None, Reply::Err(err))),
         IpcCommand::GetMode => Ok((None, Reply::Mode(handler.current_mode().to_string()))),
         IpcCommand::SetMode(mode) => {
             handler.set_mode_external(&mode);
