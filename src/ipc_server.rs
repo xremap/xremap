@@ -1,4 +1,5 @@
 use crate::ipc_protocol::Reply;
+use log::debug;
 use nix::sys::socket::{connect, socket, AddressFamily, SockFlag, SockType, UnixAddr};
 use nix::sys::time::{TimeVal, TimeValLike};
 use std::collections::HashMap;
@@ -101,7 +102,16 @@ impl IpcServer {
             }
             let mut line: Vec<u8> = buffer.drain(..=pos).collect();
             line.pop();
-            lines.push(String::from_utf8(line).map_err(|_| "invalid UTF-8".to_string()));
+            match String::from_utf8(line) {
+                Ok(line) => {
+                    debug!("ipc: received {:?} ({} bytes)", line, line.len());
+                    lines.push(Ok(line));
+                }
+                Err(_) => {
+                    debug!("ipc: received undecodable line: invalid UTF-8");
+                    lines.push(Err("invalid UTF-8".to_string()));
+                }
+            }
         }
 
         let stream = if buffer.len() > MAX_LINE_LEN {

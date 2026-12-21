@@ -51,10 +51,6 @@ impl IpcState {
                 continue;
             };
             for line in std::mem::take(&mut batch.lines) {
-                match &line {
-                    Ok(line) => log::debug!("ipc: received {:?} ({} bytes)", line, line.len()),
-                    Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
-                }
                 let command = line
                     .map_err(|err| Reply::err(&err))
                     .and_then(|line| prepare_command(&line, self.inject_enabled, config))
