@@ -105,7 +105,51 @@ fn execute_ipc_command(
             device,
             combos,
             phases,
-        } => Ok((apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl)?, Reply::Ok)),
+        } => {
+            match scope {
+                // Raw: no rule applies, emit straight through the output device.
+                InjectScope::Raw => {
+                    for combo in &combos {
+                        for action in to_actions(combo, phases) {
+                            if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
+                                return Ok((Some(main_action), Reply::Ok));
+                            }
+                        }
+                    }
+                    Ok((None, Reply::Ok))
+                }
+                // Remap: feed the events through the normal pipeline, with the
+                // synthetic device identity so `device:` conditions can match them.
+                // Injecting through `on_events` keeps the IPC decoupled from
+                // EventHandler internals.
+                InjectScope::Remap => {
+                    let device = Rc::new(InputDeviceInfo {
+                        name: device.clone().unwrap_or_else(|| IPC_DEFAULT_DEVICE.to_string()),
+                        path: PathBuf::from("ipc"),
+                        product: 0,
+                        vendor: 0,
+                    });
+                    let mut events = Vec::new();
+                    for combo in combos {
+                        events.extend(
+                            combo
+                                .to_events(phases)
+                                .into_iter()
+                                .map(|key_event| Event::Key(device.clone(), key_event)),
+                        );
+                    }
+                    let actions = handler
+                        .on_events(events, config, &mut mainctrl.wmclient, &mainctrl.timeout_manager)
+                        .map_err(|err| anyhow!("EventHandler failed: {err:?}"))?;
+                    for action in actions {
+                        if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
+                            return Ok((Some(main_action), Reply::Ok));
+                        }
+                    }
+                    Ok((None, Reply::Ok))
+                }
+            }
+        }
         IpcCommand::Type {
             layout,
             variant,
@@ -116,76 +160,16 @@ fn execute_ipc_command(
             let combos: Vec<Combo> = typist
                 .combos(layout.as_deref(), variant.as_deref(), &methods, &text)
                 .map_err(|errmsg| anyhow!(errmsg))?;
-            Ok((
-                apply_send_key(
-                    InjectScope::Raw,
-                    &None,
-                    &combos,
-                    KeyPhases::Tap,
-                    handler,
-                    dispatcher,
-                    config,
-                    mainctrl,
-                )?,
-                Reply::Ok,
-            ))
-        }
-        IpcCommand::Action(action) => Ok((dispatcher.on_action(action, mainctrl, true)?, Reply::Ok)),
-    }
-}
-
-fn apply_send_key(
-    scope: InjectScope,
-    device: &Option<String>,
-    combos: &[Combo],
-    phases: KeyPhases,
-    handler: &mut EventHandler,
-    dispatcher: &mut ActionDispatcher,
-    config: &Config,
-    mainctrl: &mut MainController,
-) -> anyhow::Result<Option<MainAction>> {
-    match scope {
-        // Raw: no rule applies, emit straight through the output device.
-        InjectScope::Raw => {
-            for combo in combos {
-                for action in to_actions(combo, phases) {
-                    if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
-                        return Ok(Some(main_action));
+            for combo in &combos {
+                for action in to_actions(combo, KeyPhases::Tap) {
+                    if let Some(_) = dispatcher.on_action(action, mainctrl, true)? {
+                        unreachable!();
                     }
                 }
             }
-            Ok(None)
+            Ok((None, Reply::Ok))
         }
-        // Remap: feed the events through the normal pipeline, with the
-        // synthetic device identity so `device:` conditions can match them.
-        // Injecting through `on_events` keeps the IPC decoupled from
-        // EventHandler internals.
-        InjectScope::Remap => {
-            let device = Rc::new(InputDeviceInfo {
-                name: device.clone().unwrap_or_else(|| IPC_DEFAULT_DEVICE.to_string()),
-                path: PathBuf::from("ipc"),
-                product: 0,
-                vendor: 0,
-            });
-            let mut events = Vec::new();
-            for combo in combos {
-                events.extend(
-                    combo
-                        .to_events(phases)
-                        .into_iter()
-                        .map(|key_event| Event::Key(device.clone(), key_event)),
-                );
-            }
-            let actions = handler
-                .on_events(events, config, &mut mainctrl.wmclient, &mainctrl.timeout_manager)
-                .map_err(|err| anyhow!("EventHandler failed: {err:?}"))?;
-            for action in actions {
-                if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
-                    return Ok(Some(main_action));
-                }
-            }
-            Ok(None)
-        }
+        IpcCommand::Action(action) => Ok((dispatcher.on_action(action, mainctrl, true)?, Reply::Ok)),
     }
 }
 
