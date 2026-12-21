@@ -215,7 +215,7 @@ fn process_event(
                         }
                         OperatorAction::Partial(events) => {
                             // Leave operator where it is.
-                            right.push(operator);
+                            left.push(Node::Operator(operator));
 
                             unhandled_back_to_stack(events, &mut left);
                         }
@@ -257,7 +257,7 @@ fn process_event(
                 let candidate = candidates.take().unwrap().operators.into_iter().nth(chosen).unwrap();
 
                 if !matches!(candidate.state, CandidateState::Done) {
-                    right.push(candidate.operator);
+                    left.push(Node::Operator(candidate.operator));
                 }
 
                 unhandled_back_to_stack(candidate.output, &mut left);
