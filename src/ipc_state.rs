@@ -56,8 +56,9 @@ impl IpcState {
                     Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
                 }
                 let command = line
+                    .map_err(|err| Reply::err(&err))
                     .and_then(|line| prepare_command(&line, self.inject_enabled, config))
-                    .unwrap_or_else(|err| IpcCommand::Reply(Reply::err(&err.to_string())));
+                    .unwrap_or_else(IpcCommand::Reply);
 
                 let (main_action, reply) =
                     execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist)
