@@ -74,7 +74,7 @@ impl IpcServer {
         let mut chunk = [0u8; 4096];
         let n = match stream.read(&mut chunk) {
             Ok(0) => {
-                self.drop_connection(fd);
+                self.remove_connection(fd);
                 return None;
             }
             Ok(n) => n,
@@ -83,15 +83,7 @@ impl IpcServer {
             }
             Err(err) => {
                 eprintln!("xremap ipc: connection read failed: {err}");
-                self.drop_connection(fd);
-                return None;
-            }
-        };
-        let reply_stream = match stream.try_clone() {
-            Ok(stream) => stream,
-            Err(err) => {
-                eprintln!("xremap ipc: failed to retain reply stream: {err}");
-                self.drop_connection(fd);
+                self.remove_connection(fd);
                 return None;
             }
         };
@@ -102,28 +94,30 @@ impl IpcServer {
         while let Some(pos) = buffer.iter().position(|&b| b == b'\n') {
             if pos > MAX_LINE_LEN {
                 lines.push(Err("line too long".to_string()));
-                self.drop_connection(fd);
                 return Some(IpcBatch {
                     lines,
-                    stream: reply_stream,
-                    close_after_reply: true,
+                    stream: self.remove_connection(fd),
                 });
             }
             let mut line: Vec<u8> = buffer.drain(..=pos).collect();
             line.pop();
             lines.push(String::from_utf8(line).map_err(|_| "invalid UTF-8".to_string()));
         }
-        let mut close_after_reply = false;
-        if buffer.len() > MAX_LINE_LEN {
+
+        let stream = if buffer.len() > MAX_LINE_LEN {
             lines.push(Err("line too long".to_string()));
-            self.drop_connection(fd);
-            close_after_reply = true;
-        }
-        Some(IpcBatch {
-            lines,
-            stream: reply_stream,
-            close_after_reply,
-        })
+            self.remove_connection(fd)
+        } else {
+            match stream.try_clone() {
+                Ok(stream) => stream,
+                Err(err) => {
+                    eprintln!("xremap ipc: failed to retain reply stream: {err}");
+                    self.remove_connection(fd);
+                    return None;
+                }
+            }
+        };
+        Some(IpcBatch { lines, stream })
     }
 
     fn accept(&mut self) {
@@ -156,9 +150,9 @@ impl IpcServer {
         }
     }
 
-    fn drop_connection(&mut self, fd: RawFd) {
-        self.connections.remove(&fd);
+    fn remove_connection(&mut self, fd: RawFd) -> UnixStream {
         self.buffers.remove(&fd);
+        self.connections.remove(&fd).unwrap()
     }
 }
 
@@ -179,7 +173,6 @@ impl Drop for IpcServer {
 pub struct IpcBatch {
     pub lines: Vec<Result<String, String>>,
     stream: UnixStream,
-    close_after_reply: bool,
 }
 
 impl IpcBatch {
@@ -190,14 +183,6 @@ impl IpcBatch {
             let _ = self.stream.shutdown(std::net::Shutdown::Both);
         }
         result
-    }
-}
-
-impl Drop for IpcBatch {
-    fn drop(&mut self) {
-        if self.close_after_reply {
-            let _ = self.stream.shutdown(std::net::Shutdown::Both);
-        }
     }
 }
 
