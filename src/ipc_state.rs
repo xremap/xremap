@@ -57,10 +57,8 @@ impl IpcState {
                     Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
                 }
                 let (command, reply) = match line {
-                    Ok(line) => {
-                        prepare_command(&line, handler.current_mode(), self.inject_enabled, config.enable_wheel)
-                            .unwrap_or_else(|err| (None, Reply::Err(err)))
-                    }
+                    Ok(line) => prepare_command(&line, self.inject_enabled, config.enable_wheel)
+                        .unwrap_or_else(|err| (None, Reply::Err(err))),
                     Err(reason) => (None, Reply::Err(reason)),
                 };
 
@@ -68,7 +66,7 @@ impl IpcState {
                     Some(command) => {
                         assert!(matches!(reply, Reply::Ok));
                         match execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist) {
-                            Ok(action) => (action, Reply::Ok),
+                            Ok(action) => action,
                             Err(err) => (None, Reply::Err(format!("{err:#}"))),
                         }
                     }
@@ -109,18 +107,20 @@ fn execute_ipc_command(
     dispatcher: &mut ActionDispatcher,
     mainctrl: &mut MainController,
     typist: &mut Typist,
-) -> anyhow::Result<Option<MainAction>> {
+) -> anyhow::Result<(Option<MainAction>, Reply)> {
     match command {
+        IpcCommand::Ping => Ok((None, Reply::Pong)),
+        IpcCommand::GetMode => Ok((None, Reply::Mode(handler.current_mode().to_string()))),
         IpcCommand::SetMode(mode) => {
             handler.set_mode_external(&mode);
-            Ok(None)
+            Ok((None, Reply::Ok))
         }
         IpcCommand::SendKey {
             scope,
             device,
             combos,
             phases,
-        } => apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl),
+        } => Ok((apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl)?, Reply::Ok)),
         IpcCommand::Type {
             layout,
             variant,
@@ -131,9 +131,21 @@ fn execute_ipc_command(
             let combos: Vec<Combo> = typist
                 .combos(layout.as_deref(), variant.as_deref(), &methods, &text)
                 .map_err(|errmsg| anyhow!(errmsg))?;
-            apply_send_key(InjectScope::Raw, &None, &combos, KeyPhases::Tap, handler, dispatcher, config, mainctrl)
+            Ok((
+                apply_send_key(
+                    InjectScope::Raw,
+                    &None,
+                    &combos,
+                    KeyPhases::Tap,
+                    handler,
+                    dispatcher,
+                    config,
+                    mainctrl,
+                )?,
+                Reply::Ok,
+            ))
         }
-        IpcCommand::Action(action) => dispatcher.on_action(action, mainctrl, true),
+        IpcCommand::Action(action) => Ok((dispatcher.on_action(action, mainctrl, true)?, Reply::Ok)),
     }
 }
 

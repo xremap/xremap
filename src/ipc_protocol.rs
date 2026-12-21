@@ -138,6 +138,8 @@ pub enum KeyPhases {
 /// EventHandler / ActionDispatcher / MainAction, which the IPC server must not own).
 #[derive(Debug)]
 pub enum IpcCommand {
+    Ping,
+    GetMode,
     SetMode(String),
     SendKey {
         scope: InjectScope,
@@ -205,7 +207,6 @@ fn describe_parse_error(err: serde_json::Error) -> String {
 /// Returns the command to apply in the main loop (if any) and the reply.
 pub fn prepare_command(
     line: &str,
-    current_mode: &str,
     inject_enabled: bool,
     enable_wheel: bool,
 ) -> Result<(Option<IpcCommand>, Reply), String> {
@@ -229,8 +230,8 @@ pub fn prepare_command(
         }
     };
     match request {
-        ClientCommand::Ping => Ok((None, Reply::Pong)),
-        ClientCommand::GetMode => Ok((None, Reply::Mode(current_mode.to_string()))),
+        ClientCommand::Ping => Ok((Some(IpcCommand::Ping), Reply::Ok)),
+        ClientCommand::GetMode => Ok((Some(IpcCommand::GetMode), Reply::Ok)),
         ClientCommand::SetMode { mode } => {
             if !valid_mode_name(&mode) {
                 return Err("invalid mode name".to_string());
