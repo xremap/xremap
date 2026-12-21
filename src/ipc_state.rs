@@ -15,9 +15,6 @@ use std::os::fd::RawFd;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-/// Simulated source device for injected keys that do not name one.
-const IPC_DEFAULT_DEVICE: &str = "xremap-ipc";
-
 /// Runtime state of the IPC server.
 pub struct IpcState {
     pub server: IpcServer,
@@ -25,6 +22,8 @@ pub struct IpcState {
     inject_enabled: bool,
     /// Resolves text to key combos for the `type` command.
     typist: Typist,
+    /// Default device, if user doesn't specify a custom name.
+    device: Rc<InputDeviceInfo>,
 }
 
 impl IpcState {
@@ -35,6 +34,13 @@ impl IpcState {
                 .with_context(|| format!("Failed to start IPC server on {}", ipc.socket.display()))?,
             inject_enabled: ipc.inject,
             typist: Typist::new(),
+            device: Rc::new(InputDeviceInfo {
+                // Simulated device name for injected keys that do not name one.
+                name: "xremap-ipc".to_string(),
+                path: PathBuf::from("ipc"),
+                product: 0,
+                vendor: 0,
+            }),
         }))
     }
 
@@ -57,7 +63,7 @@ impl IpcState {
                 };
 
                 let (main_action, reply) =
-                    execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist)
+                    execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist, &self.device)
                         .unwrap_or_else(|err| (None, Reply::err(&err.to_string())));
 
                 // Execution errors are command-local. Reply only after the
@@ -86,6 +92,7 @@ fn execute_ipc_command(
     dispatcher: &mut ActionDispatcher,
     mainctrl: &mut MainController,
     typist: &mut Typist,
+    default_device: &Rc<InputDeviceInfo>,
 ) -> anyhow::Result<(Option<MainAction>, Reply)> {
     match command {
         IpcCommand::Reply(reply) => Ok((None, reply)),
@@ -117,12 +124,16 @@ fn execute_ipc_command(
                 // Injecting through `on_events` keeps the IPC decoupled from
                 // EventHandler internals.
                 InjectScope::Remap => {
-                    let device = Rc::new(InputDeviceInfo {
-                        name: device.clone().unwrap_or_else(|| IPC_DEFAULT_DEVICE.to_string()),
-                        path: PathBuf::from("ipc"),
-                        product: 0,
-                        vendor: 0,
-                    });
+                    let device = device
+                        .map(|name| {
+                            Rc::new(InputDeviceInfo {
+                                name,
+                                path: PathBuf::from("ipc"),
+                                product: 0,
+                                vendor: 0,
+                            })
+                        })
+                        .unwrap_or_else(|| default_device.clone());
                     let mut events = Vec::new();
                     for combo in combos {
                         events.extend(
