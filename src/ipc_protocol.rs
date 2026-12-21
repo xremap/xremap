@@ -201,10 +201,6 @@ fn describe_parse_error(err: serde_json::Error) -> String {
     }
 }
 
-fn injection_disabled() -> (Option<IpcCommand>, Reply) {
-    (None, Reply::Err("injection disabled".into()))
-}
-
 /// Pure command handling, testable without a socket.
 /// Returns the command to apply in the main loop (if any) and the reply.
 pub fn prepare_command(
@@ -213,10 +209,7 @@ pub fn prepare_command(
     inject_enabled: bool,
     enable_wheel: bool,
 ) -> Result<(Option<IpcCommand>, Reply), String> {
-    let request: ClientCommand = match serde_json::from_str(line) {
-        Ok(request) => request,
-        Err(err) => return Ok((None, Reply::Err(describe_parse_error(err)))),
-    };
+    let request: ClientCommand = serde_json::from_str(line).map_err(describe_parse_error)?;
     // Check permission
     match &request {
         ClientCommand::Ping | ClientCommand::GetMode | ClientCommand::SetMode { .. } => {}
@@ -231,7 +224,7 @@ pub fn prepare_command(
         | ClientCommand::Paste { .. }
         | ClientCommand::Type { .. } => {
             if !inject_enabled {
-                return Ok(injection_disabled());
+                return Err("injection disabled".into());
             }
         }
     };
@@ -240,44 +233,26 @@ pub fn prepare_command(
         ClientCommand::GetMode => Ok((None, Reply::Mode(current_mode.to_string()))),
         ClientCommand::SetMode { mode } => {
             if !valid_mode_name(&mode) {
-                return Ok((None, Reply::Err("invalid mode name".to_string())));
+                return Err("invalid mode name".to_string());
             }
             Ok((Some(IpcCommand::SetMode(mode)), Reply::Ok))
         }
-        ClientCommand::Key { scope, device, combos } => {
-            match parse_key_request(scope, device, &combos, KeyPhases::Tap) {
-                Ok(command) => Ok((Some(command), Reply::Ok)),
-                Err(reason) => Ok((None, Reply::Err(reason))),
-            }
-        }
-        ClientCommand::Keydown { scope, device, combos } => {
-            match parse_key_request(scope, device, &combos, KeyPhases::Down) {
-                Ok(command) => Ok((Some(command), Reply::Ok)),
-                Err(reason) => Ok((None, Reply::Err(reason))),
-            }
-        }
-        ClientCommand::Keyup { scope, device, combos } => {
-            match parse_key_request(scope, device, &combos, KeyPhases::Up) {
-                Ok(command) => Ok((Some(command), Reply::Ok)),
-                Err(reason) => Ok((None, Reply::Err(reason))),
-            }
-        }
+        ClientCommand::Key { scope, device, combos } => parse_key_request(scope, device, &combos, KeyPhases::Tap),
+        ClientCommand::Keydown { scope, device, combos } => parse_key_request(scope, device, &combos, KeyPhases::Down),
+        ClientCommand::Keyup { scope, device, combos } => parse_key_request(scope, device, &combos, KeyPhases::Up),
         ClientCommand::Sleep { milliseconds } => {
             if !(1..=MAX_SLEEP_MS).contains(&milliseconds) {
-                return Ok((None, Reply::Err(format!("sleep takes 1..={MAX_SLEEP_MS} milliseconds"))));
+                return Err(format!("sleep takes 1..={MAX_SLEEP_MS} milliseconds"));
             }
             Ok((Some(IpcCommand::Action(Action::Delay(Duration::from_millis(milliseconds)))), Reply::Ok))
         }
-        ClientCommand::Click { buttons } => match parse_click_request(&buttons) {
-            Ok(command) => Ok((Some(command), Reply::Ok)),
-            Err(reason) => Ok((None, Reply::Err(reason))),
-        },
+        ClientCommand::Click { buttons } => parse_click_request(&buttons),
         ClientCommand::Wheel { amount } => {
             // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
             // axis, and emitting an unregistered axis is silently dropped by
             // the kernel. Fail loudly instead of replying `ok` for no effect.
             if !enable_wheel {
-                Ok((None, Reply::Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into())))
+                Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into())
             } else {
                 Ok((
                     Some(IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(
@@ -290,7 +265,7 @@ pub fn prepare_command(
         }
         ClientCommand::Hwheel { amount } => {
             if !enable_wheel {
-                Ok((None, Reply::Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into())))
+                Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into())
             } else {
                 Ok((
                     Some(IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(
@@ -317,19 +292,16 @@ pub fn prepare_command(
             debug_assert!(!stdin);
             let text = text.join(" ");
             if text.is_empty() {
-                return Ok((None, Reply::Err("paste requires text".into())));
+                return Err("paste requires text".into());
             }
-            let parsed = match paste.as_deref() {
-                None => Ok(Combo {
+            let combo = match paste.as_deref() {
+                None => Combo {
                     modifiers: vec![Key::KEY_LEFTCTRL],
                     key: Key::KEY_V,
-                }),
-                Some(combo) => Combo::parse(combo).map_err(|err| format!("invalid paste combo: {err}")),
+                },
+                Some(combo) => Combo::parse(combo).map_err(|err| format!("invalid paste combo: {err}"))?,
             };
-            match parsed {
-                Ok(combo) => Ok((Some(IpcCommand::Action(Action::Paste { text, combo, restore })), Reply::Ok)),
-                Err(reason) => Ok((None, Reply::Err(reason))),
-            }
+            Ok((Some(IpcCommand::Action(Action::Paste { text, combo, restore })), Reply::Ok))
         }
         ClientCommand::Type {
             text,
@@ -339,10 +311,7 @@ pub fn prepare_command(
             stdin,
         } => {
             debug_assert!(!stdin);
-            match parse_type_request(text, layout, variant, method) {
-                Ok(command) => Ok((Some(command), Reply::Ok)),
-                Err(reason) => Ok((None, Reply::Err(reason))),
-            }
+            parse_type_request(text, layout, variant, method)
         }
     }
 }
@@ -353,7 +322,7 @@ fn parse_key_request(
     device: Option<String>,
     combos: &[String],
     phases: KeyPhases,
-) -> Result<IpcCommand, String> {
+) -> Result<(Option<IpcCommand>, Reply), String> {
     if combos.is_empty() {
         return Err("missing combos".to_string());
     }
@@ -369,17 +338,20 @@ fn parse_key_request(
     if parsed.len() > MAX_COMBOS {
         return Err(format!("too many combos (max {MAX_COMBOS})"));
     }
-    Ok(IpcCommand::SendKey {
-        scope: scope.unwrap_or(InjectScope::Raw),
-        device,
-        combos: parsed,
-        phases,
-    })
+    Ok((
+        Some(IpcCommand::SendKey {
+            scope: scope.unwrap_or(InjectScope::Raw),
+            device,
+            combos: parsed,
+            phases,
+        }),
+        Reply::Ok,
+    ))
 }
 
 /// `click` — button names map to the evdev BTN_* keys, so the command is a
 /// plain raw `key` tap and reuses the SendKey execution path.
-fn parse_click_request(buttons: &[String]) -> Result<IpcCommand, String> {
+fn parse_click_request(buttons: &[String]) -> Result<(Option<IpcCommand>, Reply), String> {
     if buttons.is_empty() {
         return Err("click requires a button (left/middle/right)".to_string());
     }
@@ -393,12 +365,15 @@ fn parse_click_request(buttons: &[String]) -> Result<IpcCommand, String> {
         };
         combos.push(Combo { modifiers: vec![], key });
     }
-    Ok(IpcCommand::SendKey {
-        scope: InjectScope::Raw,
-        device: None,
-        combos,
-        phases: KeyPhases::Tap,
-    })
+    Ok((
+        Some(IpcCommand::SendKey {
+            scope: InjectScope::Raw,
+            device: None,
+            combos,
+            phases: KeyPhases::Tap,
+        }),
+        Reply::Ok,
+    ))
 }
 
 /// `type` — resolve text to combos with the typist. All fields arrive
@@ -408,7 +383,7 @@ fn parse_type_request(
     layout: Option<String>,
     variant: Option<String>,
     method: Option<Vec<TypingMethod>>,
-) -> Result<IpcCommand, String> {
+) -> Result<(Option<IpcCommand>, Reply), String> {
     if !crate::typist::AVAILABLE {
         return Err("type support is not compiled in (build with `--features ipc-type`)".to_string());
     }
@@ -419,10 +394,13 @@ fn parse_type_request(
     if text.chars().count() > MAX_TYPE_CHARS {
         return Err(format!("text too long (max {MAX_TYPE_CHARS} characters)"));
     }
-    Ok(IpcCommand::Type {
-        layout,
-        variant,
-        method,
-        text,
-    })
+    Ok((
+        Some(IpcCommand::Type {
+            layout,
+            variant,
+            method,
+            text,
+        }),
+        Reply::Ok,
+    ))
 }
