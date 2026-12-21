@@ -30,10 +30,9 @@ pub struct IpcState {
 impl IpcState {
     pub fn new(config: &Config) -> anyhow::Result<Option<IpcState>> {
         let Some(ipc) = &config.ipc else { return Ok(None) };
-        let server = IpcServer::new(&ipc.socket)
-            .with_context(|| format!("Failed to start IPC server on {}", ipc.socket.display()))?;
         Ok(Some(IpcState {
-            server,
+            server: IpcServer::new(&ipc.socket)
+                .with_context(|| format!("Failed to start IPC server on {}", ipc.socket.display()))?,
             inject_enabled: ipc.inject,
             typist: Typist::new(),
         }))
@@ -46,7 +45,7 @@ impl IpcState {
         dispatcher: &mut ActionDispatcher,
         config: &Config,
         mainctrl: &mut MainController,
-    ) -> anyhow::Result<Option<MainAction>> {
+    ) -> Option<MainAction> {
         for fd in readable_fds {
             let Some(mut batch) = self.server.handle_readable(*fd) else {
                 continue;
@@ -56,11 +55,9 @@ impl IpcState {
                     Ok(line) => log::debug!("ipc: received {:?} ({} bytes)", line, line.len()),
                     Err(reason) => log::debug!("ipc: received undecodable line: {reason}"),
                 }
-                let command = match line {
-                    Ok(line) => prepare_command(&line, self.inject_enabled, config.enable_wheel)
-                        .unwrap_or_else(|err| IpcCommand::IpcErr(err)),
-                    Err(err) => IpcCommand::IpcErr(err),
-                };
+                let command = line
+                    .and_then(|line| prepare_command(&line, self.inject_enabled, config))
+                    .unwrap_or_else(IpcCommand::IpcErr);
 
                 let (main_action, reply) =
                     match execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist) {
@@ -70,24 +67,20 @@ impl IpcState {
 
                 // Execution errors are command-local. Reply only after the
                 // side effects so the next line observes the updated state.
-                let reply_failed = if let Err(err) = batch.reply(&reply) {
+                if let Err(err) = batch.reply(&reply) {
                     eprintln!("xremap ipc: failed to write reply: {err}");
-                    true
-                } else {
-                    false
+                    // Ignore the rest of the lines, and handle the remaining
+                    // `readable_fds` later. `main_action` may or may not be set.
+                    return main_action;
                 };
-                // A disconnected client must not cancel an exit/restart that
-                // its configured key action already requested.
-                if let Some(action) = main_action {
-                    return Ok(Some(action));
-                }
-                if reply_failed {
-                    break;
+
+                if main_action.is_some() {
+                    return main_action;
                 }
             }
         }
 
-        Ok(None)
+        None
     }
 }
 

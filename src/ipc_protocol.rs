@@ -3,7 +3,7 @@ use crate::client_mode::{ClientCommand, InjectScope, TypingMethod};
 use crate::config::key::parse_key;
 use crate::config::key_aliases::pre_load_key_aliases;
 use crate::config::key_combo::parse_modifier_alias;
-use crate::config::ConfigFiletype;
+use crate::config::{Config, ConfigFiletype};
 use crate::event::{KeyEvent, RelativeEvent};
 use crate::KeyValue;
 use evdev::{KeyCode as Key, RelativeAxisCode};
@@ -206,7 +206,7 @@ fn describe_parse_error(err: serde_json::Error) -> String {
 
 /// Pure command handling, testable without a socket.
 /// Returns the command to apply in the main loop (if any) and the reply.
-pub fn prepare_command(line: &str, inject_enabled: bool, enable_wheel: bool) -> Result<IpcCommand, String> {
+pub fn prepare_command(line: &str, inject_enabled: bool, config: &Config) -> Result<IpcCommand, String> {
     let request: ClientCommand = serde_json::from_str(line).map_err(describe_parse_error)?;
     // Check permission
     match &request {
@@ -269,7 +269,7 @@ pub fn prepare_command(line: &str, inject_enabled: bool, enable_wheel: bool) -> 
             // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
             // axis, and emitting an unregistered axis is silently dropped by
             // the kernel. Fail loudly instead of replying `ok` for no effect.
-            if !enable_wheel {
+            if !config.enable_wheel {
                 Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into())
             } else {
                 Ok(IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(
@@ -279,7 +279,7 @@ pub fn prepare_command(line: &str, inject_enabled: bool, enable_wheel: bool) -> 
             }
         }
         ClientCommand::Hwheel { amount } => {
-            if !enable_wheel {
+            if !config.enable_wheel {
                 Err("wheel events are disabled (set `enable_wheel: true` to inject them)".into())
             } else {
                 Ok(IpcCommand::Action(Action::RelativeEvent(RelativeEvent::new_with(

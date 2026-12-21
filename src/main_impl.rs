@@ -446,7 +446,7 @@ fn event_loop(
         }
 
         if let Some(ipc) = ipc {
-            if let Some(action) = ipc.handle(&readable_fds, handler, dispatcher, config, mainctrl)? {
+            if let Some(action) = ipc.handle(&readable_fds, handler, dispatcher, config, mainctrl) {
                 return Ok(action);
             }
         }
