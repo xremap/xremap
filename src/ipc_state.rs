@@ -59,6 +59,7 @@ impl IpcState {
                 let (command, reply) = match line {
                     Ok(line) => {
                         prepare_command(&line, handler.current_mode(), self.inject_enabled, config.enable_wheel)
+                            .unwrap_or_else(|err| (None, Reply::Err(err)))
                     }
                     Err(reason) => (None, Reply::Err(reason)),
                 };
