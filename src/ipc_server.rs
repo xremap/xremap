@@ -94,11 +94,8 @@ impl IpcServer {
         let mut lines = Vec::new();
         while let Some(pos) = buffer.iter().position(|&b| b == b'\n') {
             if pos > MAX_LINE_LEN {
-                lines.push(Err(Reply::err("line too long")));
-                return Some(IpcBatch {
-                    lines,
-                    stream: self.remove_connection(fd),
-                });
+                // As `buffer.len()` is larger than `pos` will it also fail below
+                break;
             }
             let mut line: Vec<u8> = buffer.drain(..=pos).collect();
             line.pop();
