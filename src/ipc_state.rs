@@ -51,9 +51,10 @@ impl IpcState {
                 continue;
             };
             for line in std::mem::take(&mut batch.lines) {
-                let command = line
-                    .and_then(|line| prepare_command(&line, self.inject_enabled, config))
-                    .unwrap_or_else(IpcCommand::Reply);
+                let command = match line {
+                    Ok(line) => prepare_command(&line, self.inject_enabled, config),
+                    Err(reply) => reply.into(),
+                };
 
                 let (main_action, reply) =
                     execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist)
