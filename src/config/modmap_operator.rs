@@ -199,10 +199,10 @@ impl Keys {
     }
 }
 
-fn default_tap_timeout() -> Duration {
+pub fn default_tap_timeout() -> Duration {
     Duration::from_millis(1000)
 }
 
-fn default_hold_threshold() -> Duration {
+pub fn default_hold_threshold() -> Duration {
     Duration::from_millis(0)
 }

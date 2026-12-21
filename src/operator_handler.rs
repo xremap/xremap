@@ -5,6 +5,7 @@ use crate::config::Config;
 use crate::emit_handler::EmitHandler;
 use crate::event::Event;
 use crate::operator_double_tap::DoubleTapOperator;
+use crate::operator_multi_purpose::MultiPurposeOperator;
 use crate::operator_oneshot::OneshotOperator;
 use crate::operator_sim::SimOperator;
 use crate::operator_throttle::ThrottleOperator;
@@ -125,6 +126,9 @@ fn get_static_operators(op: &ExpmapOperator, bypass: bool) -> Vec<Box<dyn Static
         ExpmapOperator::DoubleTap(dbltap) => vec![DoubleTapOperator::get_ops(dbltap.clone().finish(bypass))],
         ExpmapOperator::Throttle(definition) => vec![ThrottleOperator::get_ops(definition.clone().finish(bypass))],
         ExpmapOperator::OneShot(definition) => vec![OneshotOperator::get_ops(definition.clone().finish(bypass))],
+        ExpmapOperator::MultiPurpose(definition) => {
+            vec![MultiPurposeOperator::get_ops(definition.clone().finish(bypass))]
+        }
         ExpmapOperator::Select(operators) => operators
             .iter()
             .flat_map(|operator| get_static_operators(operator, bypass))
@@ -215,7 +219,7 @@ fn process_event(
                         }
                         OperatorAction::Partial(events) => {
                             // Leave operator where it is.
-                            right.push(operator);
+                            left.push(Node::Operator(operator));
 
                             unhandled_back_to_stack(events, &mut left);
                         }
@@ -257,7 +261,7 @@ fn process_event(
                 let candidate = candidates.take().unwrap().operators.into_iter().nth(chosen).unwrap();
 
                 if !matches!(candidate.state, CandidateState::Done) {
-                    right.push(candidate.operator);
+                    left.push(Node::Operator(candidate.operator));
                 }
 
                 unhandled_back_to_stack(candidate.output, &mut left);
