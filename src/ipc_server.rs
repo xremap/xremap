@@ -95,36 +95,35 @@ impl IpcServer {
                 return None;
             }
         };
-        self.buffers.entry(fd).or_default().extend_from_slice(&chunk[..n]);
-        let buffer = self.buffers.get_mut(&fd).unwrap();
+        let buffer = self.buffers.entry(fd).or_default();
+        buffer.extend_from_slice(&chunk[..n]);
+
         let mut lines = Vec::new();
-        let mut close_after_reply = false;
         while let Some(pos) = buffer.iter().position(|&b| b == b'\n') {
             if pos > MAX_LINE_LEN {
                 lines.push(Err("line too long".to_string()));
-                close_after_reply = true;
-                break;
+                self.drop_connection(fd);
+                return Some(IpcBatch {
+                    lines,
+                    stream: reply_stream,
+                    close_after_reply: true,
+                });
             }
             let mut line: Vec<u8> = buffer.drain(..=pos).collect();
             line.pop();
             lines.push(String::from_utf8(line).map_err(|_| "invalid UTF-8".to_string()));
         }
-        if !close_after_reply && buffer.len() > MAX_LINE_LEN {
+        let mut close_after_reply = false;
+        if buffer.len() > MAX_LINE_LEN {
             lines.push(Err("line too long".to_string()));
+            self.drop_connection(fd);
             close_after_reply = true;
         }
-        if close_after_reply {
-            self.drop_connection(fd);
-        }
-        if lines.is_empty() {
-            None
-        } else {
-            Some(IpcBatch {
-                lines,
-                stream: reply_stream,
-                close_after_reply,
-            })
-        }
+        Some(IpcBatch {
+            lines,
+            stream: reply_stream,
+            close_after_reply,
+        })
     }
 
     fn accept(&mut self) {
