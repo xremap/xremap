@@ -244,7 +244,27 @@ pub fn prepare_command(line: &str, inject_enabled: bool, enable_wheel: bool) -> 
             }
             Ok(IpcCommand::Action(Action::Delay(Duration::from_millis(milliseconds))))
         }
-        ClientCommand::Click { buttons } => parse_click_request(&buttons),
+        ClientCommand::Click { buttons } => {
+            if buttons.is_empty() {
+                return Err("click requires a button (left/middle/right)".to_string());
+            }
+            let mut combos = Vec::with_capacity(buttons.len());
+            for button in buttons {
+                let key = match button.as_str() {
+                    "left" | "1" => Key::BTN_LEFT,
+                    "middle" | "2" => Key::BTN_MIDDLE,
+                    "right" | "3" => Key::BTN_RIGHT,
+                    _ => return Err(format!("unknown button: {button} (left/middle/right)")),
+                };
+                combos.push(Combo { modifiers: vec![], key });
+            }
+            Ok(IpcCommand::SendKey {
+                scope: InjectScope::Raw,
+                device: None,
+                combos,
+                phases: KeyPhases::Tap,
+            })
+        }
         ClientCommand::Wheel { amount } => {
             // Without `enable_wheel` the output device has no REL_WHEEL/HWHEEL
             // axis, and emitting an unregistered axis is silently dropped by
@@ -300,7 +320,22 @@ pub fn prepare_command(line: &str, inject_enabled: bool, enable_wheel: bool) -> 
             stdin,
         } => {
             debug_assert!(!stdin);
-            parse_type_request(text, layout, variant, method)
+            if !crate::typist::AVAILABLE {
+                return Err("type support is not compiled in (build with `--features ipc-type`)".to_string());
+            }
+            let text = text.join(" ");
+            if text.is_empty() {
+                return Err("type requires text".to_string());
+            }
+            if text.chars().count() > MAX_TYPE_CHARS {
+                return Err(format!("text too long (max {MAX_TYPE_CHARS} characters)"));
+            }
+            Ok(IpcCommand::Type {
+                layout,
+                variant,
+                method,
+                text,
+            })
         }
     }
 }
@@ -332,55 +367,5 @@ fn parse_key_request(
         device,
         combos: parsed,
         phases,
-    })
-}
-
-/// `click` — button names map to the evdev BTN_* keys, so the command is a
-/// plain raw `key` tap and reuses the SendKey execution path.
-fn parse_click_request(buttons: &[String]) -> Result<IpcCommand, String> {
-    if buttons.is_empty() {
-        return Err("click requires a button (left/middle/right)".to_string());
-    }
-    let mut combos = Vec::with_capacity(buttons.len());
-    for button in buttons {
-        let key = match button.as_str() {
-            "left" | "1" => Key::BTN_LEFT,
-            "middle" | "2" => Key::BTN_MIDDLE,
-            "right" | "3" => Key::BTN_RIGHT,
-            _ => return Err(format!("unknown button: {button} (left/middle/right)")),
-        };
-        combos.push(Combo { modifiers: vec![], key });
-    }
-    Ok(IpcCommand::SendKey {
-        scope: InjectScope::Raw,
-        device: None,
-        combos,
-        phases: KeyPhases::Tap,
-    })
-}
-
-/// `type` — resolve text to combos with the typist. All fields arrive
-/// validated by serde; the domain checks live here.
-fn parse_type_request(
-    text: Vec<String>,
-    layout: Option<String>,
-    variant: Option<String>,
-    method: Option<Vec<TypingMethod>>,
-) -> Result<IpcCommand, String> {
-    if !crate::typist::AVAILABLE {
-        return Err("type support is not compiled in (build with `--features ipc-type`)".to_string());
-    }
-    let text = text.join(" ");
-    if text.is_empty() {
-        return Err("type requires text".to_string());
-    }
-    if text.chars().count() > MAX_TYPE_CHARS {
-        return Err(format!("text too long (max {MAX_TYPE_CHARS} characters)"));
-    }
-    Ok(IpcCommand::Type {
-        layout,
-        variant,
-        method,
-        text,
     })
 }
