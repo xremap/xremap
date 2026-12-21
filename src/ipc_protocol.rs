@@ -4,7 +4,8 @@ use crate::config::key::parse_key;
 use crate::config::key_aliases::pre_load_key_aliases;
 use crate::config::key_combo::parse_modifier_alias;
 use crate::config::ConfigFiletype;
-use crate::event::RelativeEvent;
+use crate::event::{KeyEvent, RelativeEvent};
+use crate::KeyValue;
 use evdev::{KeyCode as Key, RelativeAxisCode};
 use std::time::Duration;
 
@@ -99,6 +100,27 @@ impl Combo {
         };
         Ok(vec![Combo::parse(base)?; repeat])
     }
+
+    pub fn tap(&self) -> Vec<KeyEvent> {
+        self.to_events(KeyPhases::Tap)
+    }
+
+    pub fn to_events(&self, phases: KeyPhases) -> Vec<KeyEvent> {
+        let mut pairs = Vec::with_capacity(self.modifiers.len() * 2 + 2);
+        if phases == KeyPhases::Tap || phases == KeyPhases::Down {
+            for modifier in &self.modifiers {
+                pairs.push(KeyEvent::new(*modifier, KeyValue::Press));
+            }
+            pairs.push(KeyEvent::new(self.key, KeyValue::Press));
+        }
+        if phases == KeyPhases::Tap || phases == KeyPhases::Up {
+            pairs.push(KeyEvent::new(self.key, KeyValue::Release));
+            for modifier in self.modifiers.iter().rev() {
+                pairs.push(KeyEvent::new(*modifier, KeyValue::Release));
+            }
+        }
+        pairs
+    }
 }
 
 /// Which halves of the press/release cycle a `key`-family command emits.
@@ -123,13 +145,6 @@ pub enum IpcCommand {
         device: Option<String>,
         combos: Vec<Combo>,
         phases: KeyPhases,
-    },
-    /// Put text on the clipboard and send a paste combo.
-    Paste {
-        text: String,
-        paste: Combo,
-        /// Restore the previous clipboard contents afterwards.
-        restore: bool,
     },
     Type {
         text: String,
@@ -301,8 +316,9 @@ pub fn prepare_command(
             text,
             paste,
             restore,
-            stdin: _,
+            stdin,
         } => {
+            debug_assert!(!stdin);
             let text = text.join(" ");
             if text.is_empty() {
                 return (None, Reply::Err("paste requires text".into()));
@@ -315,7 +331,7 @@ pub fn prepare_command(
                 Some(combo) => Combo::parse(combo).map_err(|err| format!("invalid paste combo: {err}")),
             };
             match parsed {
-                Ok(paste) => (Some(IpcCommand::Paste { text, paste, restore }), Reply::Ok),
+                Ok(combo) => (Some(IpcCommand::Action(Action::Paste { text, combo, restore })), Reply::Ok),
                 Err(reason) => (None, Reply::Err(reason)),
             }
         }
@@ -324,11 +340,14 @@ pub fn prepare_command(
             layout,
             variant,
             method,
-            stdin: _,
-        } => match parse_type_request(text, layout, variant, method) {
-            Ok(command) => (Some(command), Reply::Ok),
-            Err(reason) => (None, Reply::Err(reason)),
-        },
+            stdin,
+        } => {
+            debug_assert!(!stdin);
+            match parse_type_request(text, layout, variant, method) {
+                Ok(command) => (Some(command), Reply::Ok),
+                Err(reason) => (None, Reply::Err(reason)),
+            }
+        }
     }
 }
 

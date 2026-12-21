@@ -3,7 +3,7 @@ use crate::action_dispatcher::ActionDispatcher;
 use crate::client_mode::{InjectScope, MethodList};
 use crate::config::Config;
 use crate::device::InputDeviceInfo;
-use crate::event::{Event, KeyEvent, KeyValue};
+use crate::event::Event;
 use crate::event_handler::EventHandler;
 use crate::ipc_protocol::{prepare_command, Combo, IpcCommand, KeyPhases, Reply};
 use crate::ipc_server::IpcServer;
@@ -111,7 +111,6 @@ fn execute_ipc_command(
             combos,
             phases,
         } => apply_send_key(scope, &device, &combos, phases, handler, dispatcher, config, mainctrl),
-        IpcCommand::Paste { text, paste, restore } => apply_paste(&text, &paste, restore, dispatcher, mainctrl),
         IpcCommand::Type {
             layout,
             variant,
@@ -164,7 +163,8 @@ fn apply_send_key(
             let mut events = Vec::new();
             for combo in combos {
                 events.extend(
-                    to_events(combo, phases)
+                    combo
+                        .to_events(phases)
                         .into_iter()
                         .map(|key_event| Event::Key(device.clone(), key_event)),
                 );
@@ -182,53 +182,12 @@ fn apply_send_key(
     }
 }
 
-/// Write text to the clipboard and send the paste combo. Typing arbitrary
-/// Unicode through applications that do not implement the `Ctrl+Shift+U`
-/// input convention.
-fn apply_paste(
-    text: &str,
-    paste: &Combo,
-    restore: bool,
-    dispatcher: &mut ActionDispatcher,
-    mainctrl: &mut MainController,
-) -> anyhow::Result<Option<MainAction>> {
-    // Save the previous clipboard first: writing the new text destroys it, and
-    // reading it back later would return the text we just wrote.
-    let previous = restore.then(crate::clipboard::read).flatten();
-    crate::clipboard::write(text).map_err(|err| anyhow!("failed to write clipboard: {err}"))?;
-    for action in to_actions(paste, KeyPhases::Tap) {
-        if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
-            return Ok(Some(main_action));
-        }
-    }
-    if let Some(previous) = previous {
-        crate::clipboard::restore_later(previous, std::time::Duration::from_millis(500));
-    }
-    Ok(None)
-}
-
 /// Modifier presses, key press/release, modifier releases in reverse order.
 /// `down`/`up` select which halves are produced (keydown/keyup commands).
 fn to_actions(combo: &Combo, phases: KeyPhases) -> Vec<Action> {
-    to_events(combo, phases)
+    combo
+        .to_events(phases)
         .into_iter()
         .map(|key_event| Action::KeyEvent(key_event))
         .collect()
-}
-
-fn to_events(combo: &Combo, phases: KeyPhases) -> Vec<KeyEvent> {
-    let mut pairs = Vec::with_capacity(combo.modifiers.len() * 2 + 2);
-    if phases == KeyPhases::Tap || phases == KeyPhases::Down {
-        for modifier in &combo.modifiers {
-            pairs.push(KeyEvent::new(*modifier, KeyValue::Press));
-        }
-        pairs.push(KeyEvent::new(combo.key, KeyValue::Press));
-    }
-    if phases == KeyPhases::Tap || phases == KeyPhases::Up {
-        pairs.push(KeyEvent::new(combo.key, KeyValue::Release));
-        for modifier in combo.modifiers.iter().rev() {
-            pairs.push(KeyEvent::new(*modifier, KeyValue::Release));
-        }
-    }
-    pairs
 }

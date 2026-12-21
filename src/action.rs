@@ -1,4 +1,5 @@
 use crate::event::{KeyEvent, RelativeEvent};
+use crate::ipc_protocol::Combo;
 use evdev::InputEvent;
 use std::time::Duration;
 
@@ -32,4 +33,12 @@ pub enum Action {
     PrintWindowInfo,
     // Print list of open windows
     PrintWindowList,
+    /// Put text on the clipboard and send a paste combo.
+    Paste {
+        text: String,
+        /// Combo to make the desktop paste the clipboard contents.
+        combo: Combo,
+        /// Restore the previous clipboard contents afterwards.
+        restore: bool,
+    },
 }
