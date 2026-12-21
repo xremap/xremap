@@ -60,10 +60,8 @@ impl IpcState {
                     .unwrap_or_else(IpcCommand::IpcErr);
 
                 let (main_action, reply) =
-                    match execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist) {
-                        Ok(action) => action,
-                        Err(err) => (None, Reply::Err(format!("{err:#}"))),
-                    };
+                    execute_ipc_command(command, config, handler, dispatcher, mainctrl, &mut self.typist)
+                        .unwrap_or_else(|err| (None, Reply::err(&err.to_string())));
 
                 // Execution errors are command-local. Reply only after the
                 // side effects so the next line observes the updated state.
@@ -93,12 +91,12 @@ fn execute_ipc_command(
     typist: &mut Typist,
 ) -> anyhow::Result<(Option<MainAction>, Reply)> {
     match command {
-        IpcCommand::Ping => Ok((None, Reply::Pong)),
-        IpcCommand::IpcErr(err) => Ok((None, Reply::Err(err))),
-        IpcCommand::GetMode => Ok((None, Reply::Mode(handler.current_mode().to_string()))),
+        IpcCommand::Ping => Ok((None, Reply::msg("pong"))),
+        IpcCommand::IpcErr(err) => Ok((None, Reply::err(&err))),
+        IpcCommand::GetMode => Ok((None, Reply::msg(handler.current_mode()))),
         IpcCommand::SetMode(mode) => {
             handler.set_mode_external(&mode);
-            Ok((None, Reply::Ok))
+            Ok((None, Reply::ok()))
         }
         IpcCommand::SendKey {
             scope,
@@ -112,11 +110,11 @@ fn execute_ipc_command(
                     for combo in &combos {
                         for action in to_actions(combo, phases) {
                             if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
-                                return Ok((Some(main_action), Reply::Ok));
+                                return Ok((Some(main_action), Reply::ok()));
                             }
                         }
                     }
-                    Ok((None, Reply::Ok))
+                    Ok((None, Reply::ok()))
                 }
                 // Remap: feed the events through the normal pipeline, with the
                 // synthetic device identity so `device:` conditions can match them.
@@ -143,10 +141,10 @@ fn execute_ipc_command(
                         .map_err(|err| anyhow!("EventHandler failed: {err:?}"))?;
                     for action in actions {
                         if let Some(main_action) = dispatcher.on_action(action, mainctrl, true)? {
-                            return Ok((Some(main_action), Reply::Ok));
+                            return Ok((Some(main_action), Reply::ok()));
                         }
                     }
-                    Ok((None, Reply::Ok))
+                    Ok((None, Reply::ok()))
                 }
             }
         }
@@ -167,9 +165,9 @@ fn execute_ipc_command(
                     }
                 }
             }
-            Ok((None, Reply::Ok))
+            Ok((None, Reply::ok()))
         }
-        IpcCommand::Action(action) => Ok((dispatcher.on_action(action, mainctrl, true)?, Reply::Ok)),
+        IpcCommand::Action(action) => Ok((dispatcher.on_action(action, mainctrl, true)?, Reply::ok())),
     }
 }
 

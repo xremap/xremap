@@ -159,25 +159,21 @@ pub enum IpcCommand {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Reply {
-    Ok,
-    Mode(String),
-    Pong,
-    Err(String),
-}
+pub struct Reply(String);
 
 impl Reply {
-    pub fn encode(&self) -> String {
-        match self {
-            Reply::Ok => "ok\n".to_string(),
-            // Config/keymap modes need not satisfy the IPC set-mode syntax.
-            // The mode name is the whole reply; clients tell replies apart by
-            // order, and a failure is any line starting with `err`.
-            Reply::Mode(mode) => format!("{}\n", escape_reply_text(mode)),
-            Reply::Pong => "pong\n".to_string(),
-            // Errors may come from multiline config/parser diagnostics.
-            Reply::Err(reason) => format!("err {}\n", escape_reply_text(reason)),
-        }
+    pub fn ok() -> Self {
+        Self("ok\n".to_string())
+    }
+    // Mode and errors may come from multiline config/parser diagnostics.
+    pub fn msg(msg: &str) -> Self {
+        Self(format!("{}\n", escape_reply_text(msg)))
+    }
+    pub fn err(err: &str) -> Self {
+        Self(format!("err {}\n", escape_reply_text(&err)))
+    }
+    pub fn as_bytes(&self) -> &[u8] {
+        self.0.as_bytes()
     }
 }
 

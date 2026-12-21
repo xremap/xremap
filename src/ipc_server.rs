@@ -177,7 +177,7 @@ pub struct IpcBatch {
 
 impl IpcBatch {
     pub fn reply(&mut self, reply: &Reply) -> std::io::Result<()> {
-        let result = self.stream.write_all(reply.encode().as_bytes());
+        let result = self.stream.write_all(reply.as_bytes());
         if result.is_err() {
             // Do not leave a partially written reply on a reusable connection.
             let _ = self.stream.shutdown(std::net::Shutdown::Both);
