@@ -5,13 +5,6 @@ use anyhow::bail;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;
 
-/// Whether this build supports the IPC `type` command (it is compiled in).
-pub const AVAILABLE: bool = true;
-
-pub fn typist_available() -> bool {
-    Keymap::compile("us", "").is_some()
-}
-
 /// Characters typed as dedicated keys on every layout.
 fn literal_key(ch: char) -> Option<Key> {
     match ch {

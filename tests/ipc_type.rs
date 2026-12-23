@@ -1,5 +1,10 @@
 #![cfg(feature = "device-test")]
 
+use crate::common::assert_events;
+use crate::common::xremap_controller::XremapController;
+use evdev::KeyCode;
+use indoc::indoc;
+
 mod common;
 
 #[cfg(feature = "ipc-type")]
@@ -8,13 +13,7 @@ fn locale_available() -> bool {
 }
 
 #[test]
-#[cfg(feature = "ipc-type")]
 pub fn e2e_hello_ipc_type() -> anyhow::Result<()> {
-    use crate::common::assert_events;
-    use crate::common::xremap_controller::XremapController;
-    use evdev::KeyCode;
-    use indoc::indoc;
-
     let mut ctrl = XremapController::builder()
         .ipc_inject(true)
         .config_with_ipc("")?
@@ -104,26 +103,14 @@ pub fn e2e_hello_ipc_type() -> anyhow::Result<()> {
 }
 
 #[test]
-#[cfg(feature = "ipc-type")]
 pub fn e2e_ipc_type_more() -> anyhow::Result<()> {
-    use crate::common::assert_events;
-    use crate::common::xremap_controller::XremapController;
-    use evdev::KeyCode;
-    use indoc::indoc;
-    use xremap::private::typist_available;
-
-    if !typist_available() {
-        // These tests can't run without keymap.
-        return Ok(());
-    }
-
     let mut ctrl = XremapController::builder()
         .ipc_inject(true)
         .config_with_ipc("")?
         .allow_stdio_errors(true)
         .build()?;
 
-    // Combos needed for output
+    // Use hardcoded layout to make combos
     assert_eq!("ok\n", ctrl.ipc_client(vec!["type", "aA"])?);
 
     assert_events(
@@ -138,7 +125,7 @@ pub fn e2e_ipc_type_more() -> anyhow::Result<()> {
         "},
     );
 
-    // Fallback to unicode method by default
+    // Fallback to unicode without xkbcommon support.
     assert_eq!("ok\n", ctrl.ipc_client(vec!["type", "中"])?);
 
     assert_events(
@@ -189,11 +176,6 @@ pub fn e2e_ipc_type_more() -> anyhow::Result<()> {
 #[cfg(feature = "ipc-type")]
 #[test]
 pub fn e2e_xkbcommon_layout() -> anyhow::Result<()> {
-    use crate::common::assert_events;
-    use crate::common::xremap_controller::XremapController;
-    use evdev::KeyCode;
-    use indoc::indoc;
-
     if !locale_available() {
         return Ok(());
     }
@@ -269,11 +251,6 @@ pub fn e2e_xkbcommon_layout() -> anyhow::Result<()> {
 #[cfg(feature = "ipc-type")]
 #[test]
 pub fn e2e_xkbcommon_custom_compose_file() -> anyhow::Result<()> {
-    use crate::common::assert_events;
-    use crate::common::xremap_controller::XremapController;
-    use evdev::KeyCode;
-    use indoc::indoc;
-
     if !locale_available() {
         return Ok(());
     }

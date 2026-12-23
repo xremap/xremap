@@ -106,10 +106,11 @@ pub enum ClientCommand {
         #[serde(serialize_with = "join_text_words", deserialize_with = "text_words_from_string")]
         text: Vec<String>,
     },
-    /// Type text using the keyboard layout. Requires `ipc.inject` and the
-    /// daemon to be built with the `ipc-type` feature.
+    /// Type text using the keyboard layout. Requires `ipc.inject`.
     Type {
         /// XKB layout name (default: $XKB_DEFAULT_LAYOUT, then `us`).
+        /// Requires xremap to be built with the `ipc-type` feature,
+        /// otherwise a default 'layout=us,variant=intl' is always used.
         #[arg(long, value_name = "LAYOUT")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         layout: Option<String>,

@@ -55,6 +55,15 @@ pub struct Combo {
     pub key: Key,
 }
 
+impl Into<Combo> for Key {
+    fn into(self) -> Combo {
+        Combo {
+            key: self,
+            modifiers: vec![],
+        }
+    }
+}
+
 impl Combo {
     /// `ctrl+shift+a` → modifiers [LCTRL, LSHIFT], key A. The config `-`
     /// separator is accepted too (`ctrl-shift-a`). Key names go through
@@ -332,9 +341,7 @@ pub fn prepare_command(line: &str, inject_enabled: bool, config: &Config) -> Ipc
         } => {
             debug_assert!(!stdin);
             let text = text.join(" ");
-            if !crate::typist::AVAILABLE {
-                Reply::err("type support is not compiled in (build with `--features ipc-type`)").into()
-            } else if text.is_empty() {
+            if text.is_empty() {
                 Reply::err("type requires text").into()
             } else if text.chars().count() > MAX_TYPE_CHARS {
                 Reply::err(&format!("text too long (max {MAX_TYPE_CHARS} characters)")).into()
