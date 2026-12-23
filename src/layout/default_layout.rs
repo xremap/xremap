@@ -1,23 +1,15 @@
 use crate::ipc_protocol::Combo;
+use crate::typist::KeyLayout;
 use evdev::KeyCode;
 use log::warn;
 use std::collections::HashMap;
 
-pub struct Keymap {
-    /// Characters produced by a single key press.
-    pub chars: HashMap<char, Combo>,
-    /// Characters that need a dead-key sequence (`´` then `e` for `é`).
-    pub sequences: HashMap<char, Vec<Combo>>,
-}
-
-impl Keymap {
-    pub fn compile(_: &str, _: &str) -> Option<Keymap> {
-        warn!("Using fixed layout when xremap isn't compiled with the ipc-type feature.");
-        Some(Keymap {
-            chars: char_to_key_combo(),
-            sequences: HashMap::new(),
-        })
-    }
+pub fn compile_key_layout(_: &str, _: &str) -> Option<KeyLayout> {
+    warn!("Using fixed layout when xremap isn't compiled with the ipc-type feature.");
+    Some(KeyLayout {
+        chars: char_to_key_combo(),
+        sequences: HashMap::new(),
+    })
 }
 
 macro_rules! shift_combo {

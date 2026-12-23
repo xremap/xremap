@@ -13,6 +13,7 @@
 
 use crate::ipc_protocol::Combo;
 use crate::layout::xkbcommon_compose::build_sequences;
+use crate::typist::KeyLayout;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -37,61 +38,52 @@ struct Masks {
     alt: u32,
 }
 
-pub struct Keymap {
-    /// Characters produced by a single key press.
-    pub chars: HashMap<char, Combo>,
-    /// Characters that need a dead-key sequence (`´` then `e` for `é`).
-    pub sequences: HashMap<char, Vec<Combo>>,
-}
-
-impl Keymap {
-    pub fn compile(layout: &str, variant: &str) -> Option<Keymap> {
-        let layout_c = CString::new(layout).ok()?;
-        let variant_c = CString::new(variant).ok()?;
-        unsafe {
-            let context: *mut xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-            if context.is_null() {
-                return None;
-            }
-            let rules = xkb_rule_names {
-                rules: ptr::null(),
-                model: ptr::null(),
-                layout: layout_c.as_ptr() as *const c_char,
-                variant: if variant.is_empty() {
-                    ptr::null()
-                } else {
-                    variant_c.as_ptr() as *const c_char
-                },
-                options: ptr::null(),
-            };
-            let keymap: *mut xkb_keymap = xkb_keymap_new_from_names(context, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
-            if keymap.is_null() {
-                xkb_context_unref(context);
-                return None;
-            }
-            let state: *mut xkb_state = xkb_state_new(keymap);
-            if state.is_null() {
-                xkb_keymap_unref(keymap);
-                xkb_context_unref(context);
-                return None;
-            }
-
-            let candidates = candidates(keymap, state);
-            let mut chars: HashMap<char, Combo> = HashMap::new();
-            for candidate in &candidates {
-                if let Some(ch) = candidate.ch {
-                    // The simplest combination wins: `a` stays unshifted even
-                    // if a later keycode can also produce it.
-                    chars.entry(ch).or_insert_with(|| candidate.combo.clone());
-                }
-            }
-            let sequences = build_sequences(context, &candidates);
-
-            xkb_state_unref(state);
+pub fn compile_key_layout(layout: &str, variant: &str) -> Option<KeyLayout> {
+    let layout_c = CString::new(layout).ok()?;
+    let variant_c = CString::new(variant).ok()?;
+    unsafe {
+        let context: *mut xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+        if context.is_null() {
+            return None;
+        }
+        let rules = xkb_rule_names {
+            rules: ptr::null(),
+            model: ptr::null(),
+            layout: layout_c.as_ptr() as *const c_char,
+            variant: if variant.is_empty() {
+                ptr::null()
+            } else {
+                variant_c.as_ptr() as *const c_char
+            },
+            options: ptr::null(),
+        };
+        let keymap: *mut xkb_keymap = xkb_keymap_new_from_names(context, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        if keymap.is_null() {
+            xkb_context_unref(context);
+            return None;
+        }
+        let state: *mut xkb_state = xkb_state_new(keymap);
+        if state.is_null() {
             xkb_keymap_unref(keymap);
             xkb_context_unref(context);
-            Some(Keymap { chars, sequences })
+            return None;
         }
+
+        let candidates = candidates(keymap, state);
+        let mut chars: HashMap<char, Combo> = HashMap::new();
+        for candidate in &candidates {
+            if let Some(ch) = candidate.ch {
+                // The simplest combination wins: `a` stays unshifted even
+                // if a later keycode can also produce it.
+                chars.entry(ch).or_insert_with(|| candidate.combo.clone());
+            }
+        }
+        let sequences = build_sequences(context, &candidates);
+
+        xkb_state_unref(state);
+        xkb_keymap_unref(keymap);
+        xkb_context_unref(context);
+        Some(KeyLayout { chars, sequences })
     }
 }
 

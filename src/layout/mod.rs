@@ -6,6 +6,6 @@ mod xkbcommon;
 mod xkbcommon_compose;
 
 #[cfg(not(feature = "ipc-type"))]
-pub use default_layout::Keymap;
+pub use default_layout::compile_key_layout;
 #[cfg(feature = "ipc-type")]
-pub use xkbcommon::Keymap;
+pub use xkbcommon::compile_key_layout;

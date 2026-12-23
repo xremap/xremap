@@ -1,6 +1,6 @@
 use crate::client_mode::TypingMethod;
 use crate::ipc_protocol::Combo;
-use crate::layout::Keymap;
+use crate::layout::compile_key_layout;
 use anyhow::bail;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;
@@ -14,9 +14,16 @@ fn literal_key(ch: char) -> Option<Key> {
     }
 }
 
+pub struct KeyLayout {
+    /// Characters produced by a single key press.
+    pub chars: HashMap<char, Combo>,
+    /// Characters that need a dead-key sequence (`´` then `e` for `é`).
+    pub sequences: HashMap<char, Vec<Combo>>,
+}
+
 pub struct Typist {
     /// Compiled per (layout, variant); `None` caches a failed compilation.
-    keymaps: HashMap<(String, String), Option<Keymap>>,
+    keymaps: HashMap<(String, String), Option<KeyLayout>>,
     /// Default layout
     layout: String,
     /// Default layout variant
@@ -49,7 +56,7 @@ impl Typist {
     ) -> anyhow::Result<Vec<Combo>> {
         let layout = layout.map(str::to_string).unwrap_or_else(|| self.layout.clone());
         let variant = variant.map(str::to_string).unwrap_or_else(|| self.variant.clone());
-        let keymap = self.keymap(&layout, &variant)?;
+        let key_layout = self.get_layout(&layout, &variant)?;
 
         let mut combos = Vec::with_capacity(text.chars().count());
         for ch in text.chars() {
@@ -58,15 +65,15 @@ impl Typist {
                 combos.push(Combo { modifiers: vec![], key });
                 continue;
             }
-            combos.extend(combo_for(keymap, methods, ch)?);
+            combos.extend(combo_for(key_layout, methods, ch)?);
         }
         Ok(combos)
     }
 
-    fn keymap(&mut self, layout: &str, variant: &str) -> anyhow::Result<&Keymap> {
+    fn get_layout(&mut self, layout: &str, variant: &str) -> anyhow::Result<&KeyLayout> {
         let key = (layout.to_string(), variant.to_string());
         if !self.keymaps.contains_key(&key) {
-            self.keymaps.insert(key.clone(), Keymap::compile(layout, variant));
+            self.keymaps.insert(key.clone(), compile_key_layout(layout, variant));
         }
         match self.keymaps.get(&key) {
             Some(Some(keymap)) => Ok(keymap),
@@ -78,7 +85,7 @@ impl Typist {
 
 /// Resolve one character by trying the methods in the user's priority
 /// order; the first method that can type it wins.
-fn combo_for(keymap: &Keymap, methods: &Vec<TypingMethod>, ch: char) -> anyhow::Result<Vec<Combo>> {
+fn combo_for(keymap: &KeyLayout, methods: &Vec<TypingMethod>, ch: char) -> anyhow::Result<Vec<Combo>> {
     for method in methods {
         match method {
             TypingMethod::Keys => {
@@ -114,7 +121,7 @@ fn combo_for(keymap: &Keymap, methods: &Vec<TypingMethod>, ch: char) -> anyhow::
 /// `Ctrl+Shift+U`, the hex digits of the codepoint, then Enter.
 /// This is the X11/XKB Unicode input convention that GTK, Qt, Chromium and
 /// Electron-based applications implement.
-fn unicode_combo(keymap: &Keymap, ch: char) -> Option<Vec<Combo>> {
+fn unicode_combo(keymap: &KeyLayout, ch: char) -> Option<Vec<Combo>> {
     let digits = format!("{:x}", ch as u32);
     let mut combos = Vec::with_capacity(digits.len() + 2);
     // Note: on layouts where `u` sits on the AltGr level this produces
