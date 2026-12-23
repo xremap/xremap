@@ -9,7 +9,6 @@ pub use evdev::KeyCode;
 pub mod private {
     pub use crate::device::{select_input_devices, SEPARATOR};
     pub use crate::platform::device_is_gone;
-    pub use crate::typist::typist_available;
     pub use crate::util::{until, until_result};
 }
 
@@ -34,6 +33,7 @@ mod ipc_protocol;
 mod ipc_server;
 mod ipc_state;
 mod key_repeater;
+mod layout;
 mod main_controller;
 mod main_impl;
 mod operator_cancel;
@@ -48,13 +48,5 @@ mod platform;
 mod plugin;
 mod throttle_emit;
 mod timeout_manager;
-#[cfg(feature = "ipc-type")]
-mod typist;
-#[cfg(not(feature = "ipc-type"))]
-#[path = "typist_unavailable.rs"]
 mod typist;
 mod util;
-#[cfg(feature = "ipc-type")]
-mod xkbcommon;
-#[cfg(feature = "ipc-type")]
-mod xkbcommon_compose;

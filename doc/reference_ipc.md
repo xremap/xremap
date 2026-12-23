@@ -10,15 +10,19 @@ The feature is **disabled by default**.
 ## Configuration
 
 ```yaml
-ipc:                    # omit the whole section to disable IPC entirely
-  socket: true          # listen on $XDG_RUNTIME_DIR/xremap.sock (or an explicit path)
+ipc:
+  # Listen on $XDG_RUNTIME_DIR/xremap.sock
+  socket: true
+  # Alternatively listen on an explicit path
   # socket: /run/user/1000/my-xremap.sock
-  inject: false         # true enables the key injection commands
+
+  # Enables key injection commands
+  inject: false
 ```
 
-| Option | Default | Meaning |
-|---|---|---|
-| `socket` | (none — IPC off) | `true` for the default path, or an explicit path. `false` explicitly disables. |
+| Option   | Default | Meaning                                                                                                                                |
+| -------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `socket` | `false` | `true` for the default path, or an explicit path. `false` disables.                                                                    |
 | `inject` | `false` | Enables the injection command family: `key`, `keydown`, `keyup`, `click`, `wheel`, `hwheel`, `mousemove`, `sleep`, `paste` and `type`. |
 
 The default socket path falls back to `$TMPDIR/xremap-<uid>.sock` when
@@ -67,10 +71,10 @@ reply `ok\n` on success and `err REASON\n` on failure.
 
   `scope` selects whether the combos go through remapping:
 
-  | scope | flow |
-  |---|---|
-  | `raw` (default) | straight to the app, no rule applies |
-  | `remap` | through the normal pipeline (experimental_map → modmap → keymap), exactly like a physical key |
+  | scope           | flow                                                                                          |
+  | --------------- | --------------------------------------------------------------------------------------------- |
+  | `raw` (default) | straight to the app, no rule applies                                                          |
+  | `remap`         | through the normal pipeline (experimental_map → modmap → keymap), exactly like a physical key |
 
   `device` is a simulated source device name (default `xremap-ipc`) that
   `device:` keymap conditions can match. With `raw` the combos never match a
@@ -97,8 +101,6 @@ reply `ok\n` on success and `err REASON\n` on failure.
   input, CRLF normalises to LF). `paste` selects the combo that pastes
   (default `ctrl+v`; terminals often need `ctrl+shift+v`). With
   `restore: true` the previous clipboard contents are put back after pasting.
-  This needs no keyboard layout, so it works in binaries without the
-  `ipc-type` feature.
 
 - `type` — type text through the keyboard layout:
 
@@ -106,26 +108,25 @@ reply `ok\n` on success and `err REASON\n` on failure.
   {"command":"type","text":"hi\n中","layout":"us","variant":"","method":"keys,compose,unicode"}
   ```
 
-  Requires a binary built with the **`ipc-type` feature**; the official
-  binaries include it.
+  To be able to choose layout/variant, must xremap be built with the
+  `ipc-type` feature, the official binaries include this. Otherwise a
+  default 'layout=us,variant=intl' is always used.
 
   `layout`/`variant` select the keyboard layout (default: your system's,
   then `us`). `method` lists the ways to type a character, in your priority
   order:
 
-  | method | how the character is typed |
-  |---|---|
-  | `keys` | the layout's own key, with Shift/AltGr when needed |
-  | `compose` | a dead-key sequence (`´` then `e` types `é`) |
-  | `unicode` | the `Ctrl+Shift+U` + codepoint sequence (GTK, Qt, Chromium, Electron) |
+  | Method    | How the character is typed                                            |
+  | --------- | --------------------------------------------------------------------- |
+  | `keys`    | The layout's own key (Shift/AltGr when needed)                        |
+  | `compose` | A dead-key sequence (`´` then `e` types `é`)                          |
+  | `unicode` | The `Ctrl+Shift+U` + codepoint sequence (GTK, Qt, Chromium, Electron) |
 
-  The default tries `keys,compose,unicode`. If none of your methods can type
+  The default is `keys,compose,unicode`. If none of your methods can type
   a character, the command fails with `err` and the daemon keeps running.
-  Text is JSON, so newlines and any Unicode travel without escaping.
 
 Commands on a connection execute in order, and each reply follows execution.
-Execution failures return `err` without terminating the daemon; later commands
-can still run.
+Execution failures return `err` without closing the connection.
 
 Errors are `err REASON\n`. Free-form reply text escapes backslashes, CR and LF
 as `\\`, `\r` and `\n` so every reply stays on one line; this applies to
@@ -166,8 +167,7 @@ take effect on a full reload (`{ action: reload }`) or a restart.
 
 ### Built-in client mode
 
-The first argument selects a subcommand; everything else keeps its usual
-meaning (config files). Each invocation sends one command:
+The first argument selects a subcommand. Each invocation sends one command, and prints the result:
 
 ```console
 $ xremap set-mode normal
@@ -186,8 +186,9 @@ $ xremap keyup shift
 ok
 ```
 
-Exit code is non-zero if the command fails. Override the socket with
-`--socket PATH` (anywhere on the command line) or the `XREMAP_SOCKET`
+Exit code is non-zero if the command fails.
+
+Choose the socket to use with `--socket PATH` (anywhere on the command line) or the `XREMAP_SOCKET`
 environment variable.
 
 ### Any line-oriented socket tool

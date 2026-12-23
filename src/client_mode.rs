@@ -1,7 +1,7 @@
 use crate::config::IpcOptions;
 use anyhow::{anyhow, Context};
 use clap::Subcommand;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -106,10 +106,11 @@ pub enum ClientCommand {
         #[serde(serialize_with = "join_text_words", deserialize_with = "text_words_from_string")]
         text: Vec<String>,
     },
-    /// Type text using the keyboard layout. Requires `ipc.inject` and the
-    /// daemon to be built with the `ipc-type` feature.
+    /// Type text using the keyboard layout. Requires `ipc.inject`.
     Type {
         /// XKB layout name (default: $XKB_DEFAULT_LAYOUT, then `us`).
+        /// Requires xremap to be built with the `ipc-type` feature,
+        /// otherwise a default 'layout=us,variant=intl' is always used.
         #[arg(long, value_name = "LAYOUT")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         layout: Option<String>,
@@ -135,7 +136,7 @@ pub enum ClientCommand {
 }
 
 /// Whether injected keys bypass remapping or go through it.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum InjectScope {
     /// Straight to the app; no rule applies. Same semantics as dotool.
@@ -162,7 +163,7 @@ pub enum TypingMethod {
 /// words joined by single spaces (matching shell word splitting).
 fn join_text_words<S>(text: &[String], serializer: S) -> Result<S::Ok, S::Error>
 where
-    S: serde::Serializer,
+    S: Serializer,
 {
     serializer.serialize_str(&text.join(" "))
 }
@@ -171,7 +172,7 @@ where
 /// words so unquoted arguments can be joined.
 fn text_words_from_string<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
-    D: serde::Deserializer<'de>,
+    D: Deserializer<'de>,
 {
     let text = String::deserialize(deserializer)?;
     Ok(vec![text])

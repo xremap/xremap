@@ -1,5 +1,5 @@
 use crate::ipc_protocol::Combo;
-use crate::xkbcommon::Candidate;
+use crate::layout::xkbcommon::Candidate;
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::os::raw::c_char;
@@ -127,25 +127,6 @@ fn composed_character(buffer: &[u8], required: i32) -> Option<char> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-
-    /// Dead-key sequences are resolved through the system Compose table; when
-    /// no Compose file is installed (some FreeBSD images, minimal containers)
-    /// those tests cannot produce the composed characters.
-    pub fn compose_available() -> bool {
-        unsafe {
-            let context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-            if context.is_null() {
-                return false;
-            }
-            let table = load_compose_table(context);
-            let available = !table.is_null();
-            if !table.is_null() {
-                xkb_compose_table_unref(table);
-            }
-            xkb_context_unref(context);
-            available
-        }
-    }
 
     #[test]
     fn compose_only_maps_complete_single_characters() {
