@@ -9,46 +9,13 @@ use crate::KeyValue;
 use evdev::{KeyCode as Key, RelativeAxisCode};
 use std::time::Duration;
 
-// ── Protocol ────────────────────────────────────────────────────────────────
-//
-// One command per line: a single JSON object (JSON Lines). Requests are
-// deserialized with serde, so the server keeps no hand-written parsing.
-// The server replies with a single plain-text line per command.
-//
-// Requests:
-//   {"command":"set-mode","mode":MODE}   Switch the active keymap mode.
-//   {"command":"get-mode"}               Query the active mode.
-//   {"command":"ping"}                   Liveness check.
-//
-//   Injection (gated behind `ipc.inject: true`):
-//   {"command":"key","scope":"raw","device":"my-kbd","combos":["ctrl+a","Down*3"]}
-//       scope: raw (default) emits straight to the app; remap feeds the combos
-//       through the normal remapping pipeline (experimental_map, modmap and
-//       keymap), exactly like a physical key.
-//       A combo is `MODIFIER+...+KEY` (or `MODIFIER-...-KEY`) with an
-//       optional `*N` repeat suffix.
-//   {"command":"keydown","combos":["shift"]} / {"command":"keyup",...}
-//       Only the press / only the release half.
-//   {"command":"click","buttons":["left","middle","right"]}
-//   {"command":"wheel","amount":-2} / {"command":"hwheel","amount":1}
-//   {"command":"mousemove","x":4,"y":-4}
-//   {"command":"paste","text":"hi","paste":"ctrl+v","restore":false}
-//       Put text on the clipboard and send the paste combo (no layout
-//       involved; works without the `ipc-type` feature).
-//   {"command":"sleep","milliseconds":100}
-//       Pause command processing for 1..=5000 ms.
-//   {"command":"type","text":"hi","layout":"us","variant":"","method":"keys,compose,unicode"}
-//       Type text through the layout (requires the `ipc-type` feature);
-//       `method` is the comma-separated priority order of keys/compose/unicode.
-//
-// Replies: "ok\n", "MODE\n", "pong\n", "err REASON\n".
+// The protocol is described in: `doc/reference_ipc.md`.
 
 const MAX_MODE_LEN: usize = 64;
 const MAX_COMBOS: usize = 16;
 const MAX_TYPE_CHARS: usize = 4096;
 const MAX_SLEEP_MS: u64 = 5000;
 
-/// A parsed `MODIFIER+...+KEY` combo. Modifiers are emitted around the key.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Combo {
     pub modifiers: Vec<Key>,
