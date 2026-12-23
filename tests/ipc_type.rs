@@ -1,13 +1,17 @@
 #![cfg(feature = "device-test")]
 
-use crate::common::xremap_controller::XremapController;
-
 mod common;
+
+#[cfg(feature = "ipc-type")]
+fn locale_available() -> bool {
+    std::fs::exists("/usr/share/X11/locale").unwrap_or_default()
+}
 
 #[test]
 #[cfg(feature = "ipc-type")]
 pub fn e2e_hello_ipc_type() -> anyhow::Result<()> {
     use crate::common::assert_events;
+    use crate::common::xremap_controller::XremapController;
     use evdev::KeyCode;
     use indoc::indoc;
 
@@ -103,6 +107,7 @@ pub fn e2e_hello_ipc_type() -> anyhow::Result<()> {
 #[cfg(feature = "ipc-type")]
 pub fn e2e_ipc_type_more() -> anyhow::Result<()> {
     use crate::common::assert_events;
+    use crate::common::xremap_controller::XremapController;
     use evdev::KeyCode;
     use indoc::indoc;
     use xremap::private::typist_available;
@@ -158,22 +163,178 @@ pub fn e2e_ipc_type_more() -> anyhow::Result<()> {
         "},
     );
 
+    // Only use unicode method
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["type", "--method", "unicode", "a"])?);
+
+    assert_events(
+        ctrl.fetch_until_key(KeyCode::KEY_ENTER)?,
+        indoc! {"
+            leftctrl:1
+            leftshift:1
+            u:1
+            u:0
+            leftshift:0
+            leftctrl:0
+            6:1
+            6:0
+            1:1
+            1:0
+            enter:1
+            enter:0
+        "},
+    );
     ctrl.kill()
 }
 
+#[cfg(feature = "ipc-type")]
 #[test]
-#[cfg(not(feature = "ipc-type"))]
-pub fn e2e_ipc_type_requires_the_feature() -> anyhow::Result<()> {
-    // Without `ipc-type` the tppe-command stays in the wire format but
-    // reports that this build cannot type.
-    let ctrl = XremapController::builder()
+pub fn e2e_xkbcommon_layout() -> anyhow::Result<()> {
+    use crate::common::assert_events;
+    use crate::common::xremap_controller::XremapController;
+    use evdev::KeyCode;
+    use indoc::indoc;
+
+    if !locale_available() {
+        return Ok(());
+    }
+    let mut ctrl = XremapController::builder()
+        .env_var("LC_ALL", "en_US.UTF-8")
+        .allow_stdio_errors(true)
         .ipc_inject(true)
         .config_with_ipc("")?
         .build()?;
 
-    assert_eq!(
-        "err type support is not compiled in (build with `--features ipc-type`)\n",
-        ctrl.ipc_client_failure(vec!["type", "hi"])?
+    // `de` has a dead_acute key: `´` then `e` gives `é`.
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["type", "--layout", "de", "--variant", "", "é"])?);
+    // A three-part sequence: dead_circumflex + dead_acute + a = ấ.
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["type", "--layout", "de", "--variant", "", "ấ"])?);
+
+    assert_events(
+        ctrl.fetch_until_key(KeyCode::KEY_A)?,
+        indoc! {"
+            equal:1
+            equal:0
+            e:1
+            e:0
+            equal:1
+            equal:0
+            rightalt:1
+            apostrophe:1
+            apostrophe:0
+            rightalt:0
+            a:1
+            a:0
+            "},
     );
+
+    // Plain `us` has no dead keys, so `é` is not reachable with real keys.
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["type", "--layout", "us", "--variant", "", "é"])?);
+    // `us(intl)` does.
+    assert_eq!("ok\n", ctrl.ipc_client(vec!["type", "--layout", "us", "--variant", "intl", "é"])?);
+
+    assert_events(
+        ctrl.fetch_until_key(KeyCode::KEY_E)?,
+        indoc! {"
+            leftctrl:1
+            leftshift:1
+            u:1
+            u:0
+            leftshift:0
+            leftctrl:0
+            e:1
+            e:0
+            9:1
+            9:0
+            enter:1
+            enter:0
+            rightalt:1
+            e:1
+            e:0
+            rightalt:0
+            "},
+    );
+
+    assert_eq!(
+        "err cannot compile XKB keymap for layout 'foo'\n",
+        ctrl.ipc_client_failure(vec!["type", "--layout", "foo", "bar"])?
+    );
+    assert_eq!(
+        "err cannot compile XKB keymap for layout 'us'\n",
+        ctrl.ipc_client_failure(vec!["type", "--layout", "us", "--variant", "foo", "bar"])?
+    );
+
+    ctrl.kill()
+}
+
+#[cfg(feature = "ipc-type")]
+#[test]
+pub fn e2e_xkbcommon_custom_compose_file() -> anyhow::Result<()> {
+    use crate::common::assert_events;
+    use crate::common::xremap_controller::XremapController;
+    use evdev::KeyCode;
+    use indoc::indoc;
+
+    if !locale_available() {
+        return Ok(());
+    }
+    let file = std::env::temp_dir().join(format!("xremap-compose-{}", fastrand::u64(..)));
+    std::fs::write(
+        &file,
+        indoc! {"
+                <dead_acute> <e> : \"中文\"
+                <dead_acute> <a> : \"字\"
+                "},
+    )?;
+
+    let mut ctrl = XremapController::builder()
+        .env_var("XCOMPOSEFILE", &file.to_string_lossy())
+        .env_var("LC_ALL", "en_US.UTF-8")
+        .allow_stdio_errors(true)
+        .ipc_inject(true)
+        .config_with_ipc("")?
+        .build()?;
+
+    // One-char sequence works
+    assert_eq!(
+        "ok\n",
+        ctrl.ipc_client(vec![
+            "type",
+            "--method",
+            "keys,compose",
+            "--layout",
+            "de",
+            "--variant",
+            "",
+            "字"
+        ])?
+    );
+
+    assert_events(
+        ctrl.fetch_until_key(KeyCode::KEY_A)?,
+        indoc! {"
+            equal:1
+            equal:0
+            leftctrl:1
+            leftctrl:0
+            a:1
+            a:0
+        "},
+    );
+
+    // Two-char sequence is ignored.
+    assert_eq!(
+        "err cannot type '中' with methods 'keys,compose'\n",
+        ctrl.ipc_client_failure(vec![
+            "type",
+            "--method",
+            "keys,compose",
+            "--layout",
+            "de",
+            "--variant",
+            "",
+            "中文"
+        ])?
+    );
+
     ctrl.kill()
 }
