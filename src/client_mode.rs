@@ -1,7 +1,7 @@
 use crate::config::IpcOptions;
 use anyhow::{anyhow, Context};
 use clap::Subcommand;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -136,7 +136,7 @@ pub enum ClientCommand {
 }
 
 /// Whether injected keys bypass remapping or go through it.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum InjectScope {
     /// Straight to the app; no rule applies. Same semantics as dotool.
@@ -163,7 +163,7 @@ pub enum TypingMethod {
 /// words joined by single spaces (matching shell word splitting).
 fn join_text_words<S>(text: &[String], serializer: S) -> Result<S::Ok, S::Error>
 where
-    S: serde::Serializer,
+    S: Serializer,
 {
     serializer.serialize_str(&text.join(" "))
 }
@@ -172,7 +172,7 @@ where
 /// words so unquoted arguments can be joined.
 fn text_words_from_string<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
-    D: serde::Deserializer<'de>,
+    D: Deserializer<'de>,
 {
     let text = String::deserialize(deserializer)?;
     Ok(vec![text])

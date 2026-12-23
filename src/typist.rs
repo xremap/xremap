@@ -14,6 +14,24 @@ fn literal_key(ch: char) -> Option<Key> {
     }
 }
 
+pub fn default_methods() -> Vec<TypingMethod> {
+    vec![TypingMethod::Keys, TypingMethod::Compose, TypingMethod::Unicode]
+}
+
+pub fn validate_methods(words: Option<Vec<TypingMethod>>) -> Vec<TypingMethod> {
+    let words = words.unwrap_or_default();
+    if words.is_empty() {
+        return default_methods();
+    }
+    let mut methods = Vec::new();
+    for method in words {
+        if !methods.contains(&method) {
+            methods.push(method);
+        }
+    }
+    methods
+}
+
 pub struct KeyLayout {
     /// Characters produced by a single key press.
     pub chars: HashMap<char, Combo>,
@@ -51,12 +69,13 @@ impl Typist {
         &mut self,
         layout: Option<&str>,
         variant: Option<&str>,
-        methods: &Vec<TypingMethod>,
+        methods: Option<Vec<TypingMethod>>,
         text: &str,
     ) -> anyhow::Result<Vec<Combo>> {
         let layout = layout.map(str::to_string).unwrap_or_else(|| self.layout.clone());
         let variant = variant.map(str::to_string).unwrap_or_else(|| self.variant.clone());
         let key_layout = self.get_layout(&layout, &variant)?;
+        let methods = validate_methods(methods);
 
         let mut combos = Vec::with_capacity(text.chars().count());
         for ch in text.chars() {
@@ -65,7 +84,7 @@ impl Typist {
                 combos.push(Combo { modifiers: vec![], key });
                 continue;
             }
-            combos.extend(combo_for(key_layout, methods, ch)?);
+            combos.extend(combo_for(key_layout, &methods, ch)?);
         }
         Ok(combos)
     }
