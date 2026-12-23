@@ -1,5 +1,5 @@
 use crate::ipc_protocol::Combo;
-use crate::xkbcommon::Candidate;
+use crate::layout::xkbcommon::Candidate;
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::os::raw::c_char;

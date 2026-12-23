@@ -1,6 +1,6 @@
 use crate::client_mode::TypingMethod;
 use crate::ipc_protocol::Combo;
-use crate::xkbcommon::Keymap;
+use crate::layout::Keymap;
 use anyhow::bail;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;

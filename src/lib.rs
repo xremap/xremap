@@ -34,6 +34,7 @@ mod ipc_protocol;
 mod ipc_server;
 mod ipc_state;
 mod key_repeater;
+mod layout;
 mod main_controller;
 mod main_impl;
 mod operator_cancel;
@@ -54,7 +55,3 @@ mod typist;
 #[path = "typist_unavailable.rs"]
 mod typist;
 mod util;
-#[cfg(feature = "ipc-type")]
-mod xkbcommon;
-#[cfg(feature = "ipc-type")]
-mod xkbcommon_compose;

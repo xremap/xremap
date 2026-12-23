@@ -12,7 +12,7 @@
 //! the wrong characters.
 
 use crate::ipc_protocol::Combo;
-use crate::xkbcommon_compose::build_sequences;
+use crate::layout::xkbcommon_compose::build_sequences;
 use evdev::KeyCode as Key;
 use std::collections::HashMap;
 use std::ffi::CString;
